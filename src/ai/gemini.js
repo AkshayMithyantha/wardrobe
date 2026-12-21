@@ -14,6 +14,9 @@ function explain(status, text) {
   if (status === 400 && /API_KEY_INVALID|API key not valid/i.test(text)) {
     return 'Google says this API key is not valid. Copy it again from AI Studio.';
   }
+  if (status === 401) {
+    return 'Google did not accept this key (HTTP 401). A brand-new key can take a few minutes to start working: wait 5 minutes and try again. If it still fails, create a new key in AI Studio.';
+  }
   if (status === 403 && /referer|referrer/i.test(text)) {
     return `The key's website restriction blocks this site. Add ${location.origin}/* to the key's allowed websites.`;
   }

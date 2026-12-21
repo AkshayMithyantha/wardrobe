@@ -60,7 +60,7 @@ function GeminiKeyCard({ storage, model, onConfigSaved }) {
             spellcheck=${false}
             value=${keyInput}
             onInput=${(e) => setKeyInput(e.target.value)}
-            placeholder="AIza…"
+            placeholder="AQ.… or AIza…"
           />
         </label>
         <button type="submit" class="btn btn-primary" disabled=${!keyInput.trim() || (status && status.busy)}>Save and test</button>
