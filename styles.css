@@ -117,6 +117,56 @@ pre { white-space: pre-wrap; word-break: break-all; background: var(--surface-2)
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; word-break: break-all; }
 
+.nav { display: flex; gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 3px; }
+.nav-btn {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.9rem;
+  padding: 6px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.nav-btn.active { background: var(--surface-2); color: var(--text); font-weight: 600; }
+
+.card-note { border-color: var(--accent); }
+.card-note p:last-child { margin-bottom: 0; }
+
+a.link, .inline-link {
+  color: var(--accent);
+  text-decoration: none;
+  font: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+a.link:hover, .inline-link:hover { text-decoration: underline; }
+.link-row { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+
+.field { display: block; margin: 12px 0 4px; }
+.field-label { display: block; font-size: 0.85rem; color: var(--muted); margin-bottom: 6px; }
+input[type="text"], input[type="password"], input[type="number"], select, textarea {
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.status { margin: 12px 0 0; font-size: 0.9rem; color: var(--muted); }
+.status-ok { color: var(--good); }
+.status-bad { color: var(--bad); }
+
+.table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin: 8px 0 12px; }
+.table th, .table td { text-align: left; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+.table th { color: var(--muted); font-weight: 500; }
+
 .visually-hidden {
   position: absolute;
   width: 1px;

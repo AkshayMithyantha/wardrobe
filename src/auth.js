@@ -57,7 +57,15 @@ function randomState() {
  * forceConsent: show the consent screen again (used when Drive access was unticked).
  * chooseAccount: show the account picker (used on the no-access page).
  */
+let redirecting = false;
+
+/** True once this page has started leaving for Google's sign-in page. */
+export function isRedirecting() {
+  return redirecting;
+}
+
 export function startSignIn({ silent = false, forceConsent = false, chooseAccount = false } = {}) {
+  redirecting = true;
   const state = randomState();
   sessionStorage.setItem(STATE_KEY, JSON.stringify({ state, silent }));
   sessionStorage.removeItem(SIGNED_OUT_KEY);

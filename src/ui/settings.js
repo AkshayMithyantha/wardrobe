@@ -1,0 +1,110 @@
+import { html, useState, useEffect } from '../../lib/preact-htm.js';
+import * as auth from '../auth.js';
+import { checkKey } from '../ai/gemini.js';
+import { saveConfig } from '../storage.js';
+import { isStandalone } from '../sw-register.js';
+import { APP_VERSION } from '../version.js';
+import { ExternalLink } from './layout.js';
+
+function GeminiKeyCard({ storage, model, onConfigSaved }) {
+  const [keyInput, setKeyInput] = useState('');
+  const [status, setStatus] = useState(null); // { busy?, ok?, message }
+  const saved = storage.config.geminiKey || '';
+
+  const save = async (event) => {
+    event.preventDefault();
+    const key = keyInput.trim();
+    if (!key) return;
+    setStatus({ busy: true, message: 'Checking the key with Google…' });
+    const result = await checkKey(key, model);
+    if (!result.ok) {
+      setStatus({ ok: false, message: `Not saved. ${result.message}` });
+      return;
+    }
+    try {
+      const config = await saveConfig(storage.configFileId, { ...storage.config, geminiKey: key });
+      onConfigSaved(config);
+      setKeyInput('');
+      setStatus({ ok: result.modelFound, message: `Saved. ${result.message}` });
+    } catch (error) {
+      setStatus({ ok: false, message: `The key works but could not be saved: ${error.message}` });
+    }
+  };
+
+  const remove = async () => {
+    setStatus({ busy: true, message: 'Removing…' });
+    try {
+      const { geminiKey, ...rest } = storage.config;
+      const config = await saveConfig(storage.configFileId, rest);
+      onConfigSaved(config);
+      setStatus({ ok: true, message: 'Key removed. Tagging falls back to the manual form.' });
+    } catch (error) {
+      setStatus({ ok: false, message: `Could not remove the key: ${error.message}` });
+    }
+  };
+
+  return html`
+    <section class="card">
+      <h2>Gemini API key</h2>
+      <p class="muted small">
+        ${saved ? `Saved key ending in …${saved.slice(-4)}.` : 'No key yet.'}
+        Stored only in a hidden file in your own Drive. Create one at <${ExternalLink} href="https://aistudio.google.com/apikey">AI Studio<//> (README, Milestone 2).
+      </p>
+      <form onSubmit=${save}>
+        <label class="field">
+          <span class="field-label">${saved ? 'Replace key' : 'Paste key'}</span>
+          <input
+            type="password"
+            autocomplete="off"
+            autocapitalize="off"
+            spellcheck=${false}
+            value=${keyInput}
+            onInput=${(e) => setKeyInput(e.target.value)}
+            placeholder="AIza…"
+          />
+        </label>
+        <button type="submit" class="btn btn-primary" disabled=${!keyInput.trim() || (status && status.busy)}>Save and test</button>
+      </form>
+      ${saved && html`<button class="btn btn-quiet" onClick=${remove} disabled=${status && status.busy}>Remove key</button>`}
+      ${status && html`<p class=${`status ${status.busy ? '' : status.ok ? 'status-ok' : 'status-bad'}`} role="status">${status.message}</p>`}
+    </section>
+  `;
+}
+
+function SessionCard({ profile, token }) {
+  const [minutes, setMinutes] = useState(auth.minutesLeft(token));
+  useEffect(() => {
+    const timer = setInterval(() => setMinutes(auth.minutesLeft(token)), 30000);
+    return () => clearInterval(timer);
+  }, [token]);
+
+  return html`
+    <section class="card">
+      <h2>This device</h2>
+      <dl class="kv">
+        <dt>Signed in</dt><dd>${profile.email}</dd>
+        <dt>Sign-in</dt><dd>${minutes} min left, renews on its own</dd>
+        <dt>Mode</dt><dd>${isStandalone() ? 'Installed app' : 'Browser tab'}</dd>
+        <dt>Version</dt><dd>${APP_VERSION}</dd>
+      </dl>
+      <button class="btn" onClick=${() => auth.testSilentSignIn()}>Test silent sign-in</button>
+      <button class="btn btn-quiet" onClick=${() => { auth.signOut(); location.reload(); }}>Sign out on this device</button>
+    </section>
+  `;
+}
+
+export function SettingsScreen({ profile, token, storage, data, onConfigSaved }) {
+  const { files } = storage;
+  return html`
+    <${GeminiKeyCard} storage=${storage} model=${data.settings.gemini_model} onConfigSaved=${onConfigSaved} />
+    <section class="card">
+      <h2>Your data</h2>
+      <p class="muted small">Thresholds such as the sweater temperature and repeat windows live in the sheet's Settings tab. Edit them there; the app picks them up the next time it opens.</p>
+      <div class="link-row">
+        <${ExternalLink} href=${files.sheet.webViewLink}>Open data sheet<//>
+        <${ExternalLink} href=${files.root.webViewLink}>Open Wardrobe folder<//>
+      </div>
+    </section>
+    <${SessionCard} profile=${profile} token=${token} />
+  `;
+}

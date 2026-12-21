@@ -1,16 +1,8 @@
-import { html, useState, useEffect } from '../../lib/preact-htm.js';
-import { APP_VERSION } from '../config.js';
-import * as auth from '../auth.js';
-import { isStandalone, serviceWorkerReady } from '../sw-register.js';
+// Full-page screens shown before the app is ready: loading, setup, sign-in and problems.
 
-function Header() {
-  return html`
-    <header class="app-header">
-      <span class="app-title">Wardrobe</span>
-      <span class="muted small">${APP_VERSION}</span>
-    </header>
-  `;
-}
+import { html, useState } from '../../lib/preact-htm.js';
+import * as auth from '../auth.js';
+import { Header, ExternalLink } from './layout.js';
 
 export function LoadingScreen({ message }) {
   return html`
@@ -32,7 +24,7 @@ export function ConfigScreen({ problems }) {
     </section>
     <section class="card">
       <h2>Values for the Google Cloud OAuth client</h2>
-      <p class="muted small">Copy these exactly when creating the client (README, step 1).</p>
+      <p class="muted small">Copy these exactly when creating the client (README, Milestone 1 step 1).</p>
       <dl class="kv">
         <dt>JavaScript origin</dt><dd><code>${origin}</code></dd>
         <dt>Redirect URI</dt><dd><code>${redirect}</code></dd>
@@ -87,77 +79,72 @@ export function NoAccessScreen({ email }) {
   `;
 }
 
-export function ErrorScreen({ message }) {
+export function ErrorScreen({ message, onRetry }) {
   return html`
     <${Header} />
     <section class="card card-error">
       <h1>Something went wrong</h1>
       <pre>${message}</pre>
-      <button class="btn" onClick=${() => location.reload()}>Try again</button>
+      <button class="btn" onClick=${onRetry || (() => location.reload())}>Try again</button>
     </section>
   `;
 }
 
-function Check({ ok, label, detail }) {
-  return html`
-    <li>
-      <span class=${`check-mark ${ok ? 'ok' : 'todo'}`} aria-hidden="true">${ok ? '✓' : '•'}</span>
-      <span>${label}<span class="visually-hidden">${ok ? ' (passed)' : ' (not yet)'}</span></span>
-      <span class="check-detail">${detail}</span>
-    </li>
-  `;
-}
+/** A remembered folder or the sheet was trashed or deleted. Never recreated without asking. */
+export function StorageMissingScreen({ missing, onRetry, onStartFresh }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const anyTrashed = missing.some((m) => m.trashed);
 
-export function HomeScreen({ profile, token }) {
-  const [swActive, setSwActive] = useState(false);
-  const [minutes, setMinutes] = useState(auth.minutesLeft(token));
-  const standalone = isStandalone();
-  const silentOk = auth.silentWorked();
-
-  useEffect(() => {
-    let alive = true;
-    serviceWorkerReady().then((ready) => { if (alive) setSwActive(ready); });
-    const timer = setInterval(() => setMinutes(auth.minutesLeft(token)), 30000);
-    return () => { alive = false; clearInterval(timer); };
-  }, [token]);
-
-  const checks = [
-    { ok: true, label: 'Signed in as the owner', detail: profile.email },
-    { ok: true, label: 'Drive access granted', detail: 'Files this app creates, plus its hidden settings file' },
-    {
-      ok: standalone,
-      label: 'Running as the installed app',
-      detail: standalone ? 'Opened from the home-screen icon' : "In Chrome: menu ⋮ → Add to Home screen → Install, then open it from the icon",
-    },
-    {
-      ok: swActive,
-      label: 'Service worker active',
-      detail: swActive ? 'App files are cached on this device' : 'Reload once if this stays unticked',
-    },
-    {
-      ok: silentOk,
-      label: 'Signs in without a tap',
-      detail: silentOk ? 'Came back from Google signed in, no tap needed' : 'Tap "Test silent sign-in" below',
-    },
-  ];
-  const passed = checks.filter((check) => check.ok).length;
+  const startFresh = async () => {
+    if (!confirming) {
+      setConfirming(true);
+      return;
+    }
+    setBusy(true);
+    await onStartFresh();
+  };
 
   return html`
     <${Header} />
-    <section class="card">
-      <h1>Milestone 1 checks: ${passed} of ${checks.length}</h1>
-      <ul class="checks">${checks.map((check) => html`<${Check} ...${check} />`)}</ul>
+    <section class="card card-error">
+      <h1>Can't find your ${missing.map((m) => m.label).join(' and ')}</h1>
+      <ul>
+        ${missing.map((m) => html`<li>${m.label}: ${m.trashed ? 'in your Drive trash' : 'deleted, or the app lost access'}</li>`)}
+      </ul>
+      ${anyTrashed && html`
+        <p>Restore it from the Drive trash, then tap Try again. Nothing is lost.</p>
+        <${ExternalLink} href="https://drive.google.com/drive/trash">Open Drive trash<//>
+      `}
+      <button class="btn btn-primary" onClick=${onRetry} disabled=${busy}>Try again</button>
     </section>
     <section class="card">
-      <h2>Session</h2>
-      <dl class="kv">
-        <dt>Signed in</dt><dd>${profile.email}</dd>
-        <dt>Token</dt><dd>${minutes} min left</dd>
-        <dt>Mode</dt><dd>${standalone ? 'Installed app' : 'Browser tab'}</dd>
-      </dl>
-      <button class="btn" onClick=${() => auth.testSilentSignIn()}>Test silent sign-in</button>
-      <button class="btn btn-quiet" onClick=${() => { auth.signOut(); location.reload(); }}>Sign out on this device</button>
+      <h2>Start fresh</h2>
+      <p class="muted">Creates a new, empty Wardrobe folder and data sheet. Anything in the missing files will not come back. Your Gemini key is kept.</p>
+      <button class="btn" onClick=${startFresh} disabled=${busy}>
+        ${busy ? 'Creating…' : confirming ? 'Tap again to confirm' : 'Start fresh'}
+      </button>
     </section>
-    <p class="muted small">Outfits arrive in Milestone 5. Next up: creating your Wardrobe folder and Sheet (Milestone 2).</p>
+  `;
+}
+
+/** A header cell in the sheet was renamed or columns were moved. */
+export function SchemaScreen({ problems, sheetUrl, onRetry }) {
+  return html`
+    <${Header} />
+    <section class="card card-error">
+      <h1>The data sheet's columns changed</h1>
+      <p>The app reads columns by position, so header row 1 must match exactly. Put these back, then tap Try again.</p>
+      <table class="table">
+        <thead><tr><th>Tab</th><th>Cell</th><th>Now says</th><th>Should say</th></tr></thead>
+        <tbody>
+          ${problems.flatMap((p) => p.mismatches.map((m) => html`
+            <tr><td>${p.tab}</td><td>${m.col}1</td><td>${m.found}</td><td><code>${m.expected}</code></td></tr>
+          `))}
+        </tbody>
+      </table>
+      <${ExternalLink} href=${sheetUrl}>Open the sheet<//>
+      <button class="btn btn-primary" onClick=${onRetry}>Try again</button>
+    </section>
   `;
 }
