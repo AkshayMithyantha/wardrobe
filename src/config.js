@@ -1,7 +1,7 @@
 // The only two values you edit by hand (README, step 4).
 // The client ID is public by design; it is safe in a public repo.
-export const CLIENT_ID = 'PASTE-YOUR-CLIENT-ID.apps.googleusercontent.com';
-export const OWNER_EMAIL = 'your.name@gmail.com';
+export const CLIENT_ID = '624033578485-ote67imbt8iv5pje2032ch2v0nuul9f9.apps.googleusercontent.com';
+export const OWNER_EMAIL = 'akshaymithyantha@gmail.com';
 
 export const APP_VERSION = '0.1.0 · Milestone 1';
 
