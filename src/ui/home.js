@@ -1,76 +1,51 @@
-import { html, useState, useEffect } from '../../lib/preact-htm.js';
-import { checkKey } from '../ai/gemini.js';
+import { html } from '../../lib/preact-htm.js';
+import { CATEGORIES, SUB_TYPES, WARDROBE_TARGETS } from '../vocab.js';
+import { isRetired } from '../items.js';
 import { TAB_ORDER, SETTINGS } from '../schema.js';
-import { Check, ExternalLink } from './layout.js';
 
+/** Until outfits arrive (Milestone 5), Home tracks cataloguing progress. */
 export function HomeScreen({ storage, data, onNavigate }) {
-  const { files, config, created } = storage;
-  const model = data.settings.gemini_model;
-  const [gemini, setGemini] = useState(config.geminiKey ? { checking: true } : null);
-
-  useEffect(() => {
-    let alive = true;
-    if (!config.geminiKey) {
-      setGemini(null);
-      return undefined;
-    }
-    setGemini({ checking: true });
-    checkKey(config.geminiKey, model).then((result) => { if (alive) setGemini(result); });
-    return () => { alive = false; };
-  }, [config.geminiKey, model]);
-
-  let geminiDetail;
-  if (!config.geminiKey) {
-    geminiDetail = html`Not added yet. <button class="inline-link" onClick=${() => onNavigate('settings')}>Add it in Settings</button>`;
-  } else if (gemini && gemini.checking) {
-    geminiDetail = 'Checking…';
-  } else {
-    geminiDetail = gemini ? gemini.message : '';
-  }
-  const geminiOk = Boolean(gemini && gemini.ok && gemini.modelFound);
-
-  const s = data.settings;
-  const checks = [
-    {
-      ok: true,
-      label: 'Wardrobe folder in your Drive',
-      detail: html`Wardrobe › photos · <${ExternalLink} href=${files.root.webViewLink}>Open in Drive<//>`,
-    },
-    {
-      ok: true,
-      label: `Data sheet with ${TAB_ORDER.length} tabs`,
-      detail: html`Items ${data.items.length} · Wear log ${data.wearLog.length} · Feedback ${data.feedback.length} · <${ExternalLink} href=${files.sheet.webViewLink}>Open sheet<//>`,
-    },
-    {
-      ok: data.warnings.length === 0,
-      label: 'Settings loaded',
-      detail: data.warnings.length
-        ? data.warnings.join(' ')
-        : `${Object.keys(s).length} values · ${s.city} · sweater below ${s.sweater_below_c}°C · rainy at ${s.rain_prob_pct}%`,
-    },
-    {
-      ok: Boolean(storage.configFileId),
-      label: 'Hidden app settings file saved',
-      detail: 'Any device you sign in on finds the same folder and sheet',
-    },
-    { ok: geminiOk, label: 'Gemini key works', detail: geminiDetail },
-  ];
-  const passed = checks.filter((check) => check.ok).length;
+  const active = data.items.filter((item) => !isRetired(item));
+  const totalTarget = Object.values(WARDROBE_TARGETS).reduce((a, b) => a + b, 0);
 
   const notes = [];
-  if (created) {
+  if (storage.created) {
     notes.push(`Created your Wardrobe folder and data sheet (${TAB_ORDER.length} tabs, ${SETTINGS.length} settings) in Google Drive.`);
   } else {
     if (data.repaired.tabsAdded.length) notes.push(`Added missing tabs: ${data.repaired.tabsAdded.join(', ')}.`);
     if (data.repaired.settingsAdded.length) notes.push(`Added new settings with defaults: ${data.repaired.settingsAdded.join(', ')}.`);
   }
+  data.warnings.forEach((w) => notes.push(w));
 
   return html`
     ${notes.length > 0 && html`<section class="card card-note">${notes.map((note) => html`<p>${note}</p>`)}</section>`}
     <section class="card">
-      <h1>Milestone 2 checks: ${passed} of ${checks.length}</h1>
-      <ul class="checks">${checks.map((check) => html`<${Check} ...${check} />`)}</ul>
+      <h1>Catalogue: ${active.length} of about ${totalTarget}</h1>
+      <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax=${totalTarget} aria-valuenow=${active.length}>
+        <span style=${`width:${Math.min(100, Math.round((active.length / totalTarget) * 100))}%`}></span>
+      </div>
+      <ul class="checks">
+        ${CATEGORIES.map((category) => {
+          const inCategory = active.filter((item) => item.category === category);
+          const breakdown = SUB_TYPES[category]
+            .map((sub) => [sub, inCategory.filter((item) => item.sub_type === sub).length])
+            .filter(([, n]) => n > 0)
+            .map(([sub, n]) => `${n} ${sub}`)
+            .join(' · ');
+          const done = inCategory.length >= WARDROBE_TARGETS[category];
+          return html`
+            <li>
+              <span class=${`check-mark ${done ? 'ok' : 'todo'}`} aria-hidden="true">${done ? '✓' : '•'}</span>
+              <span>${category}s: ${inCategory.length} of ${WARDROBE_TARGETS[category]}</span>
+              <span class="check-detail">${breakdown || 'none yet'}</span>
+            </li>`;
+        })}
+      </ul>
+      <div class="button-row">
+        <button class="btn btn-primary" onClick=${() => onNavigate('add')}>Add item</button>
+        <button class="btn" onClick=${() => onNavigate('items')}>See items</button>
+      </div>
     </section>
-    <p class="muted small">Last check is manual: open the app in the office laptop's browser and confirm it reaches this screen. Adding clothes arrives in Milestone 3.</p>
+    <p class="muted small">Tip: add 2 or 3 items now to try the flow. Catalogue the rest after Milestone 4, when Gemini fills in the tags from the photo. Outfits arrive in Milestone 5.</p>
   `;
 }

@@ -31,6 +31,12 @@ function GeminiKeyCard({ storage, model, onConfigSaved }) {
     }
   };
 
+  const testSaved = async () => {
+    setStatus({ busy: true, message: 'Checking the saved key with Google…' });
+    const result = await checkKey(saved, model);
+    setStatus({ ok: result.ok && result.modelFound, message: result.message });
+  };
+
   const remove = async () => {
     setStatus({ busy: true, message: 'Removing…' });
     try {
@@ -65,7 +71,11 @@ function GeminiKeyCard({ storage, model, onConfigSaved }) {
         </label>
         <button type="submit" class="btn btn-primary" disabled=${!keyInput.trim() || (status && status.busy)}>Save and test</button>
       </form>
-      ${saved && html`<button class="btn btn-quiet" onClick=${remove} disabled=${status && status.busy}>Remove key</button>`}
+      ${saved && html`
+        <div class="button-row">
+          <button class="btn" onClick=${testSaved} disabled=${status && status.busy}>Test saved key</button>
+          <button class="btn btn-quiet" onClick=${remove} disabled=${status && status.busy}>Remove key</button>
+        </div>`}
       ${status && html`<p class=${`status ${status.busy ? '' : status.ok ? 'status-ok' : 'status-bad'}`} role="status">${status.message}</p>`}
     </section>
   `;

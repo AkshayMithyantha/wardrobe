@@ -58,6 +58,41 @@ export function createSpreadsheet(name, role, parentId) {
   });
 }
 
+// ---- Photos -----------------------------------------------------------------------------
+
+/** Uploads an image Blob into a folder; returns { id, name }. */
+export function uploadPhoto(blob, name, parentId) {
+  const boundary = `wardrobe-${Math.random().toString(36).slice(2)}`;
+  const metadata = {
+    name,
+    parents: [parentId],
+    mimeType: blob.type || 'image/jpeg',
+    appProperties: { wardrobeRole: 'photo' },
+  };
+  const body = new Blob([
+    `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n`,
+    `--${boundary}\r\nContent-Type: ${metadata.mimeType}\r\n\r\n`,
+    blob,
+    `\r\n--${boundary}--\r\n`,
+  ]);
+  return googleFetch(`${UPLOAD}/files?uploadType=multipart&fields=id,name`, {
+    method: 'POST',
+    headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+    body,
+  });
+}
+
+/** Downloads a file's bytes as a Blob. */
+export async function downloadFile(id) {
+  const response = await googleFetch(`${DRIVE}/files/${encodeURIComponent(id)}?alt=media`, { raw: true });
+  return response.blob();
+}
+
+/** Moves a file the app created to the Drive trash (recoverable for 30 days). */
+export async function trashFile(id) {
+  await googleFetch(`${DRIVE}/files/${encodeURIComponent(id)}?fields=id`, { method: 'PATCH', json: { trashed: true } });
+}
+
 // ---- Hidden app-data file (appDataFolder/config.json) -----------------------------------
 
 /** Returns { fileId, data } — both null when the file does not exist yet. */

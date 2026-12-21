@@ -12,6 +12,8 @@ import {
 import { Header } from './ui/layout.js';
 import { HomeScreen } from './ui/home.js';
 import { SettingsScreen } from './ui/settings.js';
+import { AddScreen } from './ui/add.js';
+import { ItemsScreen, EditItemScreen } from './ui/item-list.js';
 
 /**
  * Sign-in part of startup. Order: config → Google's redirect answer → stored token →
@@ -56,6 +58,22 @@ function errorState(error) {
 function App() {
   const [state, setState] = useState({ view: 'loading', message: 'Starting…' });
   const [page, setPage] = useState('home');
+  const [editId, setEditId] = useState(null);
+
+  const navigate = useCallback((next) => {
+    setEditId(null);
+    setPage(next);
+    window.scrollTo(0, 0);
+  }, []);
+
+  const updateItems = useCallback((change) => {
+    setState((current) => ({ ...current, data: { ...current.data, items: change(current.data.items) } }));
+  }, []);
+  const onItemAdded = useCallback((item) => updateItems((items) => [...items, item]), [updateItems]);
+  const onItemUpdated = useCallback(
+    (item) => updateItems((items) => items.map((existing) => (existing.id === item.id ? item : existing))),
+    [updateItems],
+  );
 
   const start = useCallback(async () => {
     setState({ view: 'loading', message: 'Starting…' });
@@ -107,13 +125,23 @@ function App() {
       />`;
     case 'schema':
       return html`<${SchemaScreen} problems=${state.error.problems} sheetUrl=${state.error.sheetUrl} onRetry=${start} />`;
-    case 'ready':
-      return html`
-        <${Header} page=${page} onNavigate=${setPage} />
-        ${page === 'settings'
-          ? html`<${SettingsScreen} profile=${state.profile} token=${state.token} storage=${state.storage} data=${state.data} onConfigSaved=${onConfigSaved} />`
-          : html`<${HomeScreen} storage=${state.storage} data=${state.data} onNavigate=${setPage} />`}
-      `;
+    case 'ready': {
+      const { storage, data } = state;
+      const editing = editId ? data.items.find((item) => item.id === editId) : null;
+      let body;
+      if (page === 'settings') {
+        body = html`<${SettingsScreen} profile=${state.profile} token=${state.token} storage=${storage} data=${data} onConfigSaved=${onConfigSaved} />`;
+      } else if (page === 'add') {
+        body = html`<${AddScreen} storage=${storage} data=${data} onItemAdded=${onItemAdded} />`;
+      } else if (page === 'items' && editing) {
+        body = html`<${EditItemScreen} key=${editing.id} item=${editing} storage=${storage} onItemUpdated=${onItemUpdated} onBack=${() => setEditId(null)} />`;
+      } else if (page === 'items') {
+        body = html`<${ItemsScreen} data=${data} onEdit=${(id) => { setEditId(id); window.scrollTo(0, 0); }} onNavigate=${navigate} />`;
+      } else {
+        body = html`<${HomeScreen} storage=${storage} data=${data} onNavigate=${navigate} />`;
+      }
+      return html`<${Header} page=${page} onNavigate=${navigate} />${body}`;
+    }
     default:
       return html`<${LoadingScreen} message=${state.message} />`;
   }

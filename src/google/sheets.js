@@ -52,6 +52,15 @@ export async function readTabs(spreadsheetId, tabNames) {
   return out;
 }
 
+/** Reads one A1 range (already built with tabRange). Returns rows[][] (empty when blank). */
+export async function readRange(spreadsheetId, range) {
+  const params = new URLSearchParams({ valueRenderOption: 'UNFORMATTED_VALUE', dateTimeRenderOption: 'FORMATTED_STRING' });
+  const data = await googleFetch(
+    `${SHEETS}/${encodeURIComponent(spreadsheetId)}/values/${encodeURIComponent(range)}?${params}`,
+  );
+  return (data && data.values) || [];
+}
+
 /** Appends rows after the last row of a tab. */
 export function appendRows(spreadsheetId, tabName, rows) {
   const range = encodeURIComponent(tabRange(tabName, 'A1'));

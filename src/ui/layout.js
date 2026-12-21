@@ -1,7 +1,14 @@
 import { html } from '../../lib/preact-htm.js';
 import { APP_VERSION } from '../version.js';
 
-/** App header. Pass page + onNavigate to show the Home / Settings switch. */
+const PAGES = [
+  ['home', 'Home'],
+  ['add', 'Add'],
+  ['items', 'Items'],
+  ['settings', 'Settings'],
+];
+
+/** App header. Pass page + onNavigate to show the page switch. */
 export function Header({ page, onNavigate }) {
   return html`
     <header class="app-header">
@@ -9,8 +16,13 @@ export function Header({ page, onNavigate }) {
       ${onNavigate
         ? html`
           <nav class="nav" aria-label="Pages">
-            <button class=${`nav-btn ${page === 'home' ? 'active' : ''}`} aria-current=${page === 'home' ? 'page' : undefined} onClick=${() => onNavigate('home')}>Home</button>
-            <button class=${`nav-btn ${page === 'settings' ? 'active' : ''}`} aria-current=${page === 'settings' ? 'page' : undefined} onClick=${() => onNavigate('settings')}>Settings</button>
+            ${PAGES.map(([id, label]) => html`
+              <button
+                class=${`nav-btn ${page === id ? 'active' : ''}`}
+                aria-current=${page === id ? 'page' : undefined}
+                onClick=${() => onNavigate(id)}
+              >${label}</button>
+            `)}
           </nav>`
         : html`<span class="muted small">${APP_VERSION}</span>`}
     </header>
