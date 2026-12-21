@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="theme-color" content="#121212">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <title>Wardrobe</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main id="app"><p class="boot">Loading…</p></main>
+  <script type="module">
+    import('./src/app.js').catch((err) => {
+      const root = document.getElementById('app');
+      root.textContent = '';
+      const card = document.createElement('section');
+      card.className = 'card card-error';
+      const title = document.createElement('h1');
+      title.textContent = 'The app could not start';
+      const text = document.createElement('p');
+      text.textContent = 'One of its files failed to load. Most often lib/preact-htm.js is missing or incomplete (README, step 3).';
+      const detail = document.createElement('pre');
+      detail.textContent = String((err && err.message) || err);
+      card.append(title, text, detail);
+      root.append(card);
+    });
+  </script>
+</body>
+</html>
