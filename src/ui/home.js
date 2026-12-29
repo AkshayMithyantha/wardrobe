@@ -2,6 +2,23 @@ import { html } from '../../lib/preact-htm.js';
 import { CATEGORIES, SUB_TYPES, WARDROBE_TARGETS } from '../vocab.js';
 import { isRetired } from '../items.js';
 import { TAB_ORDER, SETTINGS } from '../schema.js';
+import { aiAccuracy } from '../ai/accuracy.js';
+
+const FIELD_LABELS = {
+  category: 'category', sub_type: 'type', primary_colour: 'main colour', secondary_colour: 'second colour',
+  pattern: 'pattern', pattern_scale: 'pattern scale', fabric: 'fabric', formality: 'occasions',
+  season: 'season', tone: 'tone', sleeve: 'sleeve',
+};
+
+function AiAccuracyLine({ items }) {
+  const acc = aiAccuracy(items);
+  if (acc.rate === null) return null;
+  const worst = acc.worstField && acc.perField[acc.worstField];
+  const worstText = worst && worst.kept < worst.suggested
+    ? ` Most often corrected: ${FIELD_LABELS[acc.worstField] || acc.worstField} (${worst.suggested - worst.kept} of ${worst.suggested}).`
+    : '';
+  return html`<p class="muted small">Gemini tags kept as suggested: ${Math.round(acc.rate * 100)}% of ${acc.suggested} across ${acc.items} item${acc.items === 1 ? '' : 's'}.${worstText}</p>`;
+}
 
 /** Until outfits arrive (Milestone 5), Home tracks cataloguing progress. */
 export function HomeScreen({ storage, data, onNavigate }) {
@@ -41,11 +58,12 @@ export function HomeScreen({ storage, data, onNavigate }) {
             </li>`;
         })}
       </ul>
+      <${AiAccuracyLine} items=${active} />
       <div class="button-row">
         <button class="btn btn-primary" onClick=${() => onNavigate('add')}>Add item</button>
         <button class="btn" onClick=${() => onNavigate('items')}>See items</button>
       </div>
     </section>
-    <p class="muted small">Tip: add 2 or 3 items now to try the flow. Catalogue the rest after Milestone 4, when Gemini fills in the tags from the photo. Outfits arrive in Milestone 5.</p>
+    <p class="muted small">Outfits arrive in Milestone 5, once the wardrobe is catalogued.</p>
   `;
 }

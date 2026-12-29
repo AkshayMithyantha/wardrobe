@@ -7,7 +7,7 @@ import { uploadPhoto, trashFile } from '../google/drive.js';
  * A row of tappable chips. options: strings or { value, label, swatch }.
  * multiple: value is an array. allowClear: tapping the selected chip clears a single value.
  */
-export function Chips({ label, options, value, onChange, multiple = false, allowClear = false, hint }) {
+export function Chips({ label, options, value, onChange, multiple = false, allowClear = false, hint, flag }) {
   const items = options.map((o) => (typeof o === 'string' ? { value: o, label: o } : o));
   const isOn = (v) => (multiple ? value.includes(v) : value === v);
   const toggle = (v) => {
@@ -17,7 +17,9 @@ export function Chips({ label, options, value, onChange, multiple = false, allow
   };
   return html`
     <fieldset class="chips-field">
-      <legend class="field-label">${label}${hint ? html` <span class="muted">· ${hint}</span>` : ''}</legend>
+      <legend class="field-label">
+        ${label}${hint ? html` <span class="muted">· ${hint}</span>` : ''}${flag ? html` <span class="flag">${flag}</span>` : ''}
+      </legend>
       <div class="chips">
         ${items.map((item) => html`
           <button
@@ -123,7 +125,7 @@ export function usePhotoUpload(folderId) {
     try {
       const { blob } = await prepareImage(file);
       blobRef.current = blob;
-      setPhoto({ status: 'uploading', previewUrl: URL.createObjectURL(blob), fileId: null, error: null });
+      setPhoto({ status: 'uploading', previewUrl: URL.createObjectURL(blob), fileId: null, error: null, blob });
       startUpload(blob);
     } catch (error) {
       setPhoto({ status: 'failed', previewUrl: null, fileId: null, error: error.message, unreadable: true });

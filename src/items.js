@@ -170,6 +170,33 @@ export function applyChange(draft, field, value, touched) {
   return next;
 }
 
+const SUGGESTION_ORDER = [
+  'category', 'sub_type', 'primary_colour', 'secondary_colour', 'pattern', 'pattern_scale',
+  'fabric', 'formality', 'season', 'tone', 'sleeve',
+];
+
+/**
+ * Fills Gemini's suggested tags into the fields the owner has not touched.
+ * Returns { draft, filled } where filled lists the fields that took Gemini's value.
+ */
+export function mergeSuggestion(draft, tags, touched) {
+  const next = { ...draft };
+  const filled = [];
+  for (const field of SUGGESTION_ORDER) {
+    if (!(field in tags) || touched.has(field)) continue;
+    const value = tags[field];
+    if (field === 'sub_type' && !(SUB_TYPES[next.category] || []).includes(value)) continue;
+    if (field === 'sleeve' && next.category !== 'Top') continue;
+    if (field === 'pattern_scale' && (!next.pattern || next.pattern === 'solid')) continue;
+    next[field] = Array.isArray(value) ? value.slice() : value;
+    filled.push(field);
+  }
+  if (next.pattern === 'solid') next.pattern_scale = '';
+  if (next.category !== 'Top') next.sleeve = '';
+  if (next.sub_type && !(SUB_TYPES[next.category] || []).includes(next.sub_type)) next.sub_type = '';
+  return { draft: next, filled };
+}
+
 /** One-line description, e.g. "navy checks shirt". */
 export function describe(item) {
   const pattern = item.pattern && item.pattern !== 'solid' ? `${item.pattern} ` : '';

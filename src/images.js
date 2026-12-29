@@ -2,6 +2,8 @@
 // long edge scaled down, re-encoded as WebP (JPEG where WebP encoding is unavailable).
 
 export const PHOTO_MAX_EDGE = 1000;
+/** Gemini gets a smaller copy: enough to judge colour, pattern and type, and quicker to send. */
+export const AI_MAX_EDGE = 512;
 const WEBP_QUALITY = 0.8;
 const JPEG_QUALITY = 0.85;
 
