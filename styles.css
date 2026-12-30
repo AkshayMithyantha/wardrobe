@@ -258,3 +258,28 @@ input:focus, select:focus, textarea:focus, button:focus-visible { outline: 2px s
 
 ol.steps { padding-left: 20px; margin: 0 0 12px; }
 ol.steps li { margin-bottom: 6px; }
+
+/* Milestone 5: outfits */
+.weather { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 0 0 12px; }
+.weather-effect { color: var(--warn); font-weight: 600; }
+.occasions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+.occasion {
+  min-height: 52px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.occasion.on { border-color: var(--accent); background: rgba(138, 180, 248, 0.18); }
+.center-text { text-align: center; }
+.outfit { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; margin-bottom: 14px; }
+.outfit-photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.outfit-photo { aspect-ratio: 1 / 1; border-radius: 10px; }
+.outfit-items { margin: 10px 2px 4px; font-weight: 600; font-size: 0.92rem; }
+.belt { color: var(--muted); font-weight: 400; }
+.outfit-reason { margin: 0 2px 2px; color: var(--muted); font-size: 0.88rem; }
+.details-card summary { cursor: pointer; font-weight: 600; }
+.details-card[open] summary { margin-bottom: 8px; }
