@@ -14,6 +14,7 @@ import { HomeScreen } from './ui/home.js';
 import { SettingsScreen } from './ui/settings.js';
 import { AddScreen } from './ui/add.js';
 import { ItemsScreen, EditItemScreen } from './ui/item-list.js';
+import { InsightsScreen } from './ui/insights.js';
 
 /**
  * Sign-in part of startup. Order: config → Google's redirect answer → stored token →
@@ -136,6 +137,8 @@ function App() {
         body = html`<${SettingsScreen} profile=${state.profile} token=${state.token} storage=${storage} data=${data} onConfigSaved=${onConfigSaved} />`;
       } else if (page === 'add') {
         body = html`<${AddScreen} storage=${storage} data=${data} onItemAdded=${onItemAdded} />`;
+      } else if (page === 'insights') {
+        body = html`<${InsightsScreen} data=${data} onOpenItem=${(id) => { setPage('items'); setEditId(id); window.scrollTo(0, 0); }} />`;
       } else if (page === 'items' && editing) {
         body = html`<${EditItemScreen} key=${editing.id} item=${editing} data=${data} storage=${storage} onItemUpdated=${onItemUpdated} onDataChange=${onDataChange} onBack=${() => setEditId(null)} />`;
       } else if (page === 'items') {

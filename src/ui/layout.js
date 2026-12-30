@@ -5,6 +5,7 @@ const PAGES = [
   ['home', 'Home'],
   ['add', 'Add'],
   ['items', 'Items'],
+  ['insights', 'Insights'],
   ['settings', 'Settings'],
 ];
 

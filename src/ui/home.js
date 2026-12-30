@@ -1,4 +1,4 @@
-import { html, useState, useEffect, useMemo } from '../../lib/preact-htm.js';
+import { html, useState, useEffect, useMemo, useRef } from '../../lib/preact-htm.js';
 import { CATEGORIES, SUB_TYPES, WARDROBE_TARGETS, OCCASIONS } from '../vocab.js';
 import { isRetired, describe } from '../items.js';
 import { aiAccuracy } from '../ai/accuracy.js';
@@ -12,6 +12,7 @@ import {
 } from '../events.js';
 import { localDate } from '../dates.js';
 import { Photo } from './components.js';
+import { cachedReasons, writeReasons } from '../ai/reasons.js';
 
 const FIELD_LABELS = {
   category: 'category', sub_type: 'type', primary_colour: 'main colour', secondary_colour: 'second colour',
@@ -89,7 +90,7 @@ function TodayCard({ event, itemsById, now, busy, onUndo, onWash, onPickAnother 
     </section>`;
 }
 
-function OutfitCard({ outfit, index, state, disabled, onWear, onDislike }) {
+function OutfitCard({ outfit, index, state, disabled, reason, onWear, onDislike }) {
   const disliked = state === 'disliked';
   return html`
     <article class=${`outfit ${disliked ? 'outfit-disliked' : ''}`} aria-label=${`Outfit ${index + 1}`}>
@@ -99,7 +100,7 @@ function OutfitCard({ outfit, index, state, disabled, onWear, onDislike }) {
         <${Photo} fileId=${outfit.shoes.photo_id} label=${describe(outfit.shoes)} className="outfit-photo" />
       </div>
       <p class="outfit-items">${outfit.summary} · <span class="belt">${outfit.belt} belt</span></p>
-      <p class="outfit-reason">${outfit.reason}</p>
+      <p class="outfit-reason">${reason || outfit.reason}</p>
       <div class="outfit-actions">
         <button class="btn btn-primary" disabled=${disabled || disliked} onClick=${onWear}>
           ${state === 'wearing' ? 'Saving…' : 'Wear this'}
@@ -170,6 +171,9 @@ export function HomeScreen({ storage, data, onNavigate, onDataChange }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [pickAnother, setPickAnother] = useState(false);
+  const [reasons, setReasons] = useState({});
+  const [reasonNote, setReasonNote] = useState('');
+  const requested = useRef(new Set());
 
   useEffect(() => {
     let alive = true;
@@ -279,6 +283,41 @@ export function HomeScreen({ storage, data, onNavigate, onDataChange }) {
 
   const visible = result ? result.outfits.slice(0, shown) : [];
   const more = result && shown < result.outfits.length;
+  const geminiKey = storage.config.geminiKey || '';
+  const reasonId = (outfit) => `${occasion}|${outfit.key}`;
+
+  // Gemini rewords each batch's facts into one sentence per card; plain sentences show until then
+  // (and stay if Gemini is unavailable). Answers are cached for the day.
+  useEffect(() => {
+    if (!geminiKey || !visible.length || !occasion) return;
+    const cached = cachedReasons(visible, occasion);
+    if (Object.keys(cached).length) {
+      setReasons((r) => ({ ...r, ...Object.fromEntries(Object.entries(cached).map(([k, v]) => [`${occasion}|${k}`, v])) }));
+    }
+    const missing = visible.filter((o) => !cached[o.key] && !requested.current.has(reasonId(o)));
+    if (!missing.length) return;
+    missing.forEach((o) => requested.current.add(reasonId(o)));
+    const batches = new Map();
+    missing.forEach((o) => batches.set(o.batch, [...(batches.get(o.batch) || []), o]));
+    const w = weather.rules;
+    const weatherText = w.known
+      ? [w.temp7 !== null && w.temp7 !== undefined ? `${w.temp7}°C at 7 AM` : '', w.rainMax !== null && w.rainMax !== undefined ? `rain chance ${w.rainMax}%` : '', w.cold ? 'cold morning' : '', w.rainy ? 'rainy day' : ''].filter(Boolean).join(', ')
+      : '';
+    const forOccasion = occasion;
+    batches.forEach((group) => {
+      writeReasons(geminiKey, settings.gemini_model, group, { occasion: forOccasion, weatherText })
+        .then((found) => {
+          setReasons((r) => ({ ...r, ...Object.fromEntries(Object.entries(found).map(([k, v]) => [`${forOccasion}|${k}`, v])) }));
+          setReasonNote('');
+        })
+        .catch((err) => {
+          group.forEach((o) => requested.current.delete(`${forOccasion}|${o.key}`));
+          setReasonNote(err.message || 'Gemini unavailable. Showing the plain reasons.');
+        });
+    });
+    // runs when the visible cards change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, shown, occasion, geminiKey]);
   const notes = data.warnings || [];
 
   return html`
@@ -309,11 +348,13 @@ export function HomeScreen({ storage, data, onNavigate, onDataChange }) {
         <p class="status small">Fewer fresh options today, so recently worn items are allowed back sooner.</p>`}
       ${result && !result.outfits.length && html`
         <section class="card card-error"><h2>No outfit fits today</h2><p>${result.emptyReason}</p></section>`}
+      ${reasonNote && visible.length > 0 && html`<p class="muted small">${reasonNote}</p>`}
       ${visible.map((outfit, i) => html`<${OutfitCard}
         key=${outfit.key}
         outfit=${outfit}
         index=${i}
         state=${cardStates[outfit.key]}
+        reason=${reasons[reasonId(outfit)]}
         disabled=${busy}
         onWear=${() => wear(outfit, i)}
         onDislike=${() => dislike(outfit)}

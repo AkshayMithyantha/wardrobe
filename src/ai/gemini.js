@@ -135,25 +135,11 @@ async function blobToBase64(blob) {
   return btoa(binary);
 }
 
-function requestBody(base64, mimeType, legacy) {
+function requestBody(parts, schema, legacy) {
   const generationConfig = legacy
-    ? { responseMimeType: 'application/json', responseJsonSchema: TAG_SCHEMA }
-    : { responseFormat: { text: { mimeType: 'application/json', schema: TAG_SCHEMA } } };
-  return {
-    contents: [{
-      role: 'user',
-      parts: [
-        { text: TAG_PROMPT },
-        { inline_data: { mime_type: mimeType, data: base64 } },
-      ],
-    }],
-    generationConfig,
-  };
-}
-
-function tagError(status, text) {
-  if (status === 429) return 'Gemini is busy (free-tier limit). Wait a minute and tap Try again, or fill it in by hand.';
-  return explain(status, text);
+    ? { responseMimeType: 'application/json', responseJsonSchema: schema }
+    : { responseFormat: { text: { mimeType: 'application/json', schema } } };
+  return { contents: [{ role: 'user', parts }], generationConfig };
 }
 
 /** Pulls the JSON object out of Gemini's reply text (tolerates code fences or stray words). */
@@ -165,7 +151,7 @@ export function parseJsonReply(text) {
     const start = trimmed.indexOf('{');
     const end = trimmed.lastIndexOf('}');
     if (start >= 0 && end > start) return JSON.parse(trimmed.slice(start, end + 1));
-    throw new GeminiError('Gemini replied, but not with readable tags.');
+    throw new GeminiError('Gemini replied, but not with a readable answer.');
   }
 }
 
@@ -223,46 +209,64 @@ async function postGenerate(key, model, body, signal) {
 }
 
 /**
- * Asks Gemini to tag a (small) photo. Returns { tags, uncertain, raw }.
- * Throws GeminiError with a readable message on any failure; the caller falls back to manual tagging.
+ * One structured-JSON call to Gemini. parts: request parts; schema: JSON schema of the answer.
+ * what / hint shape the error messages ("no tags… Fill it in by hand.").
+ * Returns the parsed JSON object, or throws GeminiError with a readable message.
  */
-export async function tagItem(key, model, imageBlob) {
-  if (!key) throw new GeminiError('No Gemini key saved. Add one in Settings, or fill the tags in by hand.');
-  const base64 = await blobToBase64(imageBlob);
-  const mimeType = imageBlob.type || 'image/jpeg';
+export async function generateJson(key, model, { parts, schema, timeoutMs = TAG_TIMEOUT_MS, what = 'answer', hint = 'Try again later.' }) {
+  if (!key) throw new GeminiError(`No Gemini key saved. ${hint}`);
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TAG_TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     let response;
     try {
-      response = await postGenerate(key, model, requestBody(base64, mimeType, false), controller.signal);
+      response = await postGenerate(key, model, requestBody(parts, schema, false), controller.signal);
       if (response.status === 400) {
         const text = await response.clone().text();
         // Servers that predate generationConfig.responseFormat reject it; retry with the older fields.
         if (/responseFormat|Unknown name|Invalid JSON payload/i.test(text)) {
-          response = await postGenerate(key, model, requestBody(base64, mimeType, true), controller.signal);
+          response = await postGenerate(key, model, requestBody(parts, schema, true), controller.signal);
         }
       }
     } catch (error) {
-      if (error && error.name === 'AbortError') throw new GeminiError('Gemini took too long to answer. Try again, or fill it in by hand.');
-      throw new GeminiError('Could not reach Gemini. Check the connection, or fill it in by hand.');
+      if (error && error.name === 'AbortError') throw new GeminiError(`Gemini took too long to answer. ${hint}`);
+      throw new GeminiError(`Could not reach Gemini. Check the connection. ${hint}`);
     }
     if (!response.ok) {
       const text = await response.text();
-      throw new GeminiError(tagError(response.status, text), response.status);
+      const message = response.status === 429
+        ? `Gemini is busy (free-tier limit). Wait a minute. ${hint}`
+        : `${explain(response.status, text)} ${hint}`;
+      throw new GeminiError(message, response.status);
     }
     const data = await response.json();
     if (data.promptFeedback && data.promptFeedback.blockReason) {
-      throw new GeminiError(`Gemini declined this photo (${data.promptFeedback.blockReason}). Fill it in by hand.`);
+      throw new GeminiError(`Gemini declined this request (${data.promptFeedback.blockReason}). ${hint}`);
     }
     const candidate = data.candidates && data.candidates[0];
     const text = candidate && candidate.content && (candidate.content.parts || []).map((p) => p.text || '').join('');
-    if (!text) throw new GeminiError(`Gemini returned no tags${candidate && candidate.finishReason ? ` (${candidate.finishReason})` : ''}. Fill it in by hand.`);
-    const raw = parseJsonReply(text);
-    const { tags, uncertain } = sanitiseTags(raw);
-    if (!Object.keys(tags).length) throw new GeminiError('Gemini replied, but none of its tags were usable. Fill it in by hand.');
-    return { tags, uncertain, raw };
+    if (!text) throw new GeminiError(`Gemini returned no ${what}${candidate && candidate.finishReason ? ` (${candidate.finishReason})` : ''}. ${hint}`);
+    return parseJsonReply(text);
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * Asks Gemini to tag a (small) photo. Returns { tags, uncertain, raw }.
+ * Throws GeminiError with a readable message on any failure; the caller falls back to manual tagging.
+ */
+export async function tagItem(key, model, imageBlob) {
+  const hint = 'Fill it in by hand.';
+  if (!key) throw new GeminiError('No Gemini key saved. Add one in Settings, or fill the tags in by hand.');
+  const base64 = await blobToBase64(imageBlob);
+  const raw = await generateJson(key, model, {
+    parts: [{ text: TAG_PROMPT }, { inline_data: { mime_type: imageBlob.type || 'image/jpeg', data: base64 } }],
+    schema: TAG_SCHEMA,
+    what: 'tags',
+    hint,
+  });
+  const { tags, uncertain } = sanitiseTags(raw);
+  if (!Object.keys(tags).length) throw new GeminiError(`Gemini replied, but none of its tags were usable. ${hint}`);
+  return { tags, uncertain, raw };
 }
