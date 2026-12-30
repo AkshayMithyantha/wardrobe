@@ -1,4 +1,4 @@
-import { html, render, useState, useEffect, useCallback } from '../lib/preact-htm.js';
+import { html, render, useState, useEffect, useCallback, useRef } from '../lib/preact-htm.js';
 import { configProblems } from './config.js';
 import * as auth from './auth.js';
 import { registerServiceWorker } from './sw-register.js';
@@ -12,6 +12,47 @@ import {
 import { Header } from './ui/layout.js';
 import { HomeScreen } from './ui/home.js';
 import { SettingsScreen } from './ui/settings.js';
+import { friendlyMessage } from './ui/errors.js';
+import { recordTiming, sinceLoad } from './timings.js';
+import { APP_VERSION, WHATS_NEW } from './version.js';
+import { localDate } from './dates.js';
+
+const RETURN_REFRESH_MS = 30 * 60 * 1000;
+const SEEN_VERSION_KEY = 'wardrobe.seenVersion';
+
+/** True while the device says it is offline. */
+function useOnline() {
+  const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); };
+  }, []);
+  return online;
+}
+
+function WhatsNew() {
+  const note = WHATS_NEW[APP_VERSION];
+  const [seen, setSeen] = useState(() => {
+    try {
+      return localStorage.getItem(SEEN_VERSION_KEY) === APP_VERSION;
+    } catch {
+      return true;
+    }
+  });
+  if (!note || seen) return null;
+  const dismiss = () => {
+    try { localStorage.setItem(SEEN_VERSION_KEY, APP_VERSION); } catch { /* ignore */ }
+    setSeen(true);
+  };
+  return html`
+    <section class="card card-note whats-new" role="status">
+      <p><strong>Updated to ${APP_VERSION}.</strong> ${note}</p>
+      <button class="inline-link" onClick=${dismiss} aria-label="Dismiss">OK</button>
+    </section>`;
+}
 import { AddScreen } from './ui/add.js';
 import { ItemsScreen, EditItemScreen } from './ui/item-list.js';
 import { InsightsScreen } from './ui/insights.js';
@@ -53,13 +94,37 @@ function errorState(error) {
   }
   if (error instanceof StorageMissingError) return { view: 'storage-missing', error };
   if (error instanceof SchemaError) return { view: 'schema', error };
-  return { view: 'error', message: error.message || String(error) };
+  return { view: 'error', message: friendlyMessage(error) };
 }
 
 function App() {
   const [state, setState] = useState({ view: 'loading', message: 'Starting…' });
   const [page, setPage] = useState('home');
   const [editId, setEditId] = useState(null);
+  const online = useOnline();
+  const placeRef = useRef({ page: 'home', editId: null });
+  placeRef.current = { page, editId };
+
+  // Coming back to the app after a while (or on a new day) reloads it: fresh data, weather, sign-in and code.
+  // Not while adding or editing an item, so a half-filled form is never lost.
+  useEffect(() => {
+    let hiddenAt = null;
+    let hiddenDay = localDate();
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        hiddenAt = Date.now();
+        hiddenDay = localDate();
+        return;
+      }
+      if (!hiddenAt) return;
+      const { page: where, editId: editing } = placeRef.current;
+      const safe = where !== 'add' && !editing;
+      if (safe && (Date.now() - hiddenAt > RETURN_REFRESH_MS || localDate() !== hiddenDay)) location.reload();
+      hiddenAt = null;
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
 
   const navigate = useCallback((next) => {
     setEditId(null);
@@ -91,6 +156,7 @@ function App() {
       const storage = await connectStorage();
       const data = await loadData(storage.files.sheet.id, storage.files.sheet.webViewLink);
       setState({ view: 'ready', profile: signedIn.profile, token: signedIn.token, storage, data });
+      recordTiming('open', sinceLoad());
     } catch (error) {
       console.error(error);
       setState(errorState(error));
@@ -146,7 +212,11 @@ function App() {
       } else {
         body = html`<${HomeScreen} storage=${storage} data=${data} onNavigate=${navigate} onDataChange=${onDataChange} />`;
       }
-      return html`<${Header} page=${page} onNavigate=${navigate} />${body}`;
+      return html`
+        <${Header} page=${page} onNavigate=${navigate} />
+        ${!online && html`<p class="offline-banner" role="status">You're offline. Saving and new photos need the internet.</p>`}
+        ${page === 'home' && html`<${WhatsNew} />`}
+        ${body}`;
     }
     default:
       return html`<${LoadingScreen} message=${state.message} />`;

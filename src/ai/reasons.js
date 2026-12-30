@@ -6,18 +6,18 @@
 import { generateJson, GeminiError } from './gemini.js';
 import { localDate } from '../dates.js';
 
-const CACHE_KEY = 'wardrobe.reasons';
+const CACHE_KEY = 'wardrobe.reasons.v2'; // v2: fun second-line style (Milestone 8)
 const REASON_TIMEOUT_MS = 15000;
 const MAX_LENGTH = 160;
 
 export const REASON_PROMPT = [
-  'You write the one-line reason shown under each outfit suggestion in a private wardrobe app.',
-  'The owner is a 33-year-old Indian man in Bengaluru who prefers classic, well-matched outfits.',
-  'For each outfit write one specific, friendly sentence of at most 18 words saying why it works today:',
-  'the colour pairing, the pattern balance, how it suits the occasion, the weather, or that a rarely worn piece gets its turn.',
-  'Use only the facts given. Do not invent items, colours, brands, plans or events.',
-  'No emojis, no exclamation marks, no second-person compliments such as "you will look".',
-  'Return exactly one reason per outfit, in the same order as given.',
+  'You write the second line of each outfit card in a private wardrobe app. The first line already names the pieces.',
+  'The owner is a 33-year-old Indian man in Bengaluru who likes classic, well-matched outfits.',
+  'For each outfit write one fun, light-hearted sentence of at most 18 words giving the reason this combination works:',
+  'the colour pairing, the pattern balance, how it suits the occasion, the weather, or a rarely worn piece finally getting its turn.',
+  'Witty and warm, like a stylish friend; tasteful, never cheesy. Do not list the pieces again.',
+  'Use only the facts given. Do not invent items, colours, brands, plans or events. No emojis, no hashtags.',
+  'Return exactly one sentence per outfit, in the same order as given.',
 ].join('\n');
 
 function itemText(item) {
@@ -49,13 +49,13 @@ export function reasonSchema(count) {
   };
 }
 
-/** Cleans one sentence: trims, drops wrapping quotes, caps the length, ends with a full stop. */
+/** Cleans one sentence: trims, drops wrapping quotes and hashtags, at most one '!', caps the length, ends with punctuation. */
 export function cleanReason(text) {
   let s = String(text ?? '').replace(/\s+/g, ' ').trim().replace(/^["'“”]+|["'“”]+$/g, '').trim();
-  s = s.replace(/!+/g, '.').replace(/\.{2,}$/, '.');
+  s = s.replace(/!{2,}/g, '!').replace(/\.{2,}$/, '.').replace(/#\w+/g, '').replace(/\s+/g, ' ').trim();
   if (!s) return '';
   if (s.length > MAX_LENGTH) s = `${s.slice(0, MAX_LENGTH - 1).replace(/\s+\S*$/, '')}…`;
-  if (!/[.…?]$/.test(s)) s += '.';
+  if (!/[.…?!]$/.test(s)) s += '.';
   return s;
 }
 

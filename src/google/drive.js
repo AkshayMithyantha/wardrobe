@@ -82,6 +82,25 @@ export function uploadPhoto(blob, name, parentId) {
   });
 }
 
+/** Every non-trashed file directly inside a folder: [{ id, name, size, createdTime }]. */
+export async function listChildren(folderId) {
+  const files = [];
+  let pageToken = '';
+  do {
+    const params = new URLSearchParams({
+      q: `'${folderId}' in parents and trashed = false`,
+      spaces: 'drive',
+      fields: 'nextPageToken,files(id,name,size,createdTime)',
+      pageSize: '1000',
+    });
+    if (pageToken) params.set('pageToken', pageToken);
+    const data = await googleFetch(`${DRIVE}/files?${params}`);
+    files.push(...((data && data.files) || []));
+    pageToken = (data && data.nextPageToken) || '';
+  } while (pageToken);
+  return files;
+}
+
 /** Downloads a file's bytes as a Blob. */
 export async function downloadFile(id) {
   const response = await googleFetch(`${DRIVE}/files/${encodeURIComponent(id)}?alt=media`, { raw: true });

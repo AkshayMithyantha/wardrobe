@@ -5,6 +5,69 @@ import { saveConfig } from '../storage.js';
 import { isStandalone } from '../sw-register.js';
 import { APP_VERSION } from '../version.js';
 import { ExternalLink } from './layout.js';
+import { timingSummary } from '../timings.js';
+import { listChildren, trashFile } from '../google/drive.js';
+import { findUnusedPhotos } from '../photo-cleanup.js';
+import { friendlyMessage } from './errors.js';
+
+const seconds = (ms) => `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`;
+
+function SpeedCard() {
+  const t = timingSummary();
+  return html`
+    <section class="card">
+      <h2>Speed</h2>
+      ${t.open.count || t.wear.count
+        ? html`<dl class="kv">
+            <dt>Opening</dt><dd>${t.open.count ? `${seconds(t.open.median)} typical (last ${t.open.count})` : 'not measured yet'}</dd>
+            <dt>Open → Wear this</dt><dd>${t.wear.count ? `${seconds(t.wear.median)} typical (last ${t.wear.count})` : 'not measured yet'}</dd>
+          </dl>
+          <p class=${`small ${t.wear.median && t.wear.median > 30000 ? 'status-bad' : 'muted'}`}>Target: the whole morning pick in under 30 seconds. Measured on this device from the final page load.</p>`
+        : html`<p class="muted small">Measured on this device as you use the app. Target: the whole morning pick in under 30 seconds.</p>`}
+    </section>`;
+}
+
+function PhotoCleanupCard({ storage, data }) {
+  const [state, setState] = useState({ status: 'idle' });
+  const scan = async () => {
+    setState({ status: 'scanning' });
+    try {
+      const files = await listChildren(storage.files.photos.id);
+      const unused = findUnusedPhotos(files, data.items);
+      setState({ status: 'scanned', total: files.length, unused });
+    } catch (error) {
+      setState({ status: 'error', message: friendlyMessage(error) });
+    }
+  };
+  const clean = async () => {
+    const { unused } = state;
+    setState({ ...state, status: 'cleaning', done: 0 });
+    let done = 0;
+    try {
+      for (const file of unused) {
+        await trashFile(file.id);
+        done += 1;
+        setState((s) => ({ ...s, done }));
+      }
+      setState({ status: 'cleaned', count: done });
+    } catch (error) {
+      setState({ status: 'error', message: `${done} moved to the trash, then: ${friendlyMessage(error)}` });
+    }
+  };
+  return html`
+    <section class="card">
+      <h2>Unused photos</h2>
+      <p class="muted small">Photos in Wardrobe/photos that no item uses, left behind by an interrupted add. Photos from the last hour are skipped. Cleaning moves them to the Drive trash (recoverable for 30 days).</p>
+      ${state.status === 'idle' && html`<button class="btn" onClick=${scan}>Check for unused photos</button>`}
+      ${state.status === 'scanning' && html`<p class="status">Checking…</p>`}
+      ${state.status === 'scanned' && html`
+        <p class="status">${state.total} photos in Drive, ${state.unused.length} unused.</p>
+        ${state.unused.length > 0 && html`<button class="btn" onClick=${clean}>Move ${state.unused.length} to Drive trash</button>`}`}
+      ${state.status === 'cleaning' && html`<p class="status">Moving… ${state.done} of ${state.unused.length}</p>`}
+      ${state.status === 'cleaned' && html`<p class="status status-ok">Moved ${state.count} unused photo${state.count === 1 ? '' : 's'} to the Drive trash.</p>`}
+      ${state.status === 'error' && html`<p class="status status-bad">${state.message}</p>`}
+    </section>`;
+}
 
 function GeminiKeyCard({ storage, model, onConfigSaved }) {
   const [keyInput, setKeyInput] = useState('');
@@ -115,6 +178,8 @@ export function SettingsScreen({ profile, token, storage, data, onConfigSaved })
         <${ExternalLink} href=${files.root.webViewLink}>Open Wardrobe folder<//>
       </div>
     </section>
+    <${SpeedCard} />
+    <${PhotoCleanupCard} storage=${storage} data=${data} />
     <${SessionCard} profile=${profile} token=${token} />
   `;
 }

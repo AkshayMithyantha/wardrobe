@@ -153,6 +153,11 @@ export function outfitFacts(outfit, ctx) {
   return facts;
 }
 
+/** The outfit in plain words, e.g. "Navy checks shirt, beige trousers & brown loafers". */
+export function plainLine(top, bottom, shoes) {
+  return capitalise(`${describe(top)}, ${describe(bottom)} & ${describe(shoes)}`);
+}
+
 /** Plain sentence from the facts: shown when Gemini's line is unavailable (and until Milestone 7). */
 export function templateReason(facts) {
   return `${capitalise(facts.join('; '))}.`;
@@ -202,7 +207,7 @@ export function generateOutfits(input) {
       batch: outfit.batch,
       facts,
       reason: templateReason(facts),
-      summary: `${describe(outfit.top)} · ${describe(outfit.bottom)} · ${describe(outfit.shoes)}`,
+      summary: plainLine(outfit.top, outfit.bottom, outfit.shoes),
     };
   });
 

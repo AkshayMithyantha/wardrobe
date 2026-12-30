@@ -6,13 +6,15 @@ import {
   deriveItemState, laundryBasket, laundryReminder, todaysWear,
 } from '../state.js';
 import { getWeather, weatherRules } from '../weather.js';
-import { generateOutfits, BATCH_SIZES } from '../engine/generate.js';
+import { generateOutfits, BATCH_SIZES, plainLine } from '../engine/generate.js';
 import {
   appendEvent, undoEvent, canUndo, undoDeadline, appendFeedback, updateSetting,
 } from '../events.js';
 import { localDate } from '../dates.js';
 import { Photo } from './components.js';
 import { cachedReasons, writeReasons } from '../ai/reasons.js';
+import { recordTiming, sinceLoad } from '../timings.js';
+import { friendlyMessage } from './errors.js';
 
 const FIELD_LABELS = {
   category: 'category', sub_type: 'type', primary_colour: 'main colour', secondary_colour: 'second colour',
@@ -75,7 +77,7 @@ function TodayCard({ event, itemsById, now, busy, onUndo, onWash, onPickAnother 
       <div class="outfit-photos">
         ${[top, bottom, shoes].map((item) => html`<${Photo} fileId=${item && item.photo_id} label=${label(item)} className="outfit-photo" />`)}
       </div>
-      <p class="outfit-items">${[top, bottom, shoes].map(label).join(' · ')}${event.belt ? html` · <span class="belt">${event.belt} belt</span>` : ''}</p>
+      <p class="outfit-items">${top && bottom && shoes ? plainLine(top, bottom, shoes) : [top, bottom, shoes].map(label).join(' · ')}${event.belt ? html` <span class="belt">· ${event.belt} belt</span>` : ''}</p>
       ${undoable && html`
         <button class="btn" disabled=${busy} onClick=${onUndo}>Undo (until ${clock(deadline)})</button>`}
       <details class="details">
@@ -99,8 +101,8 @@ function OutfitCard({ outfit, index, state, disabled, reason, onWear, onDislike 
         <${Photo} fileId=${outfit.bottom.photo_id} label=${describe(outfit.bottom)} className="outfit-photo" />
         <${Photo} fileId=${outfit.shoes.photo_id} label=${describe(outfit.shoes)} className="outfit-photo" />
       </div>
-      <p class="outfit-items">${outfit.summary} · <span class="belt">${outfit.belt} belt</span></p>
-      <p class="outfit-reason">${reason || outfit.reason}</p>
+      <p class="outfit-items">${outfit.summary} <span class="belt">· ${outfit.belt} belt</span></p>
+      <p class=${`outfit-reason ${reason ? 'outfit-reason-ai' : ''}`}>${reason || outfit.reason}</p>
       <div class="outfit-actions">
         <button class="btn btn-primary" disabled=${disabled || disliked} onClick=${onWear}>
           ${state === 'wearing' ? 'Saving…' : 'Wear this'}
@@ -211,7 +213,7 @@ export function HomeScreen({ storage, data, onNavigate, onDataChange }) {
     try {
       await action();
     } catch (err) {
-      setError(err.message || String(err));
+      setError(friendlyMessage(err));
     } finally {
       setBusy(false);
     }
@@ -238,6 +240,7 @@ export function HomeScreen({ storage, data, onNavigate, onDataChange }) {
         batch_rank: index + 1,
       });
       onDataChange((d) => ({ ...d, wearLog: [...d.wearLog, event] }));
+      if (!today && sinceLoad() < 10 * 60 * 1000) recordTiming('wear', sinceLoad()); // a fresh morning open, not an app left open for hours
       setPickAnother(false);
       setOccasion('');
       window.scrollTo(0, 0);
