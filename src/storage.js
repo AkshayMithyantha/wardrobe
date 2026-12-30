@@ -6,6 +6,7 @@ import * as sheets from './google/sheets.js';
 import {
   TABS, TAB_ORDER, HEADERS, SETTINGS, SCHEMA_VERSION, rowsToObjects, parseSettings,
 } from './schema.js';
+import { dedupeEvents, dedupeFeedback, dedupeItems } from './dedupe.js';
 
 const NAMES = { root: 'Wardrobe', photos: 'photos', sheet: 'Wardrobe data' };
 const LABELS = { root: 'Wardrobe folder', photos: 'photos folder', sheet: 'Wardrobe data sheet' };
@@ -189,10 +190,13 @@ export async function loadData(sheetId, sheetUrl) {
     warnings.push(`The sheet was last used by a newer app version (schema ${settings.schema_version}). Reload to get the latest app.`);
   }
 
+  const unique = dedupeItems(rowsToObjects(HEADERS[TABS.items], values[TABS.items].slice(1)));
+  warnings.push(...unique.warnings);
+
   return {
-    items: rowsToObjects(HEADERS[TABS.items], values[TABS.items].slice(1)),
-    wearLog: rowsToObjects(HEADERS[TABS.wear], values[TABS.wear].slice(1)),
-    feedback: rowsToObjects(HEADERS[TABS.feedback], values[TABS.feedback].slice(1)),
+    items: unique.items,
+    wearLog: dedupeEvents(rowsToObjects(HEADERS[TABS.wear], values[TABS.wear].slice(1))),
+    feedback: dedupeFeedback(rowsToObjects(HEADERS[TABS.feedback], values[TABS.feedback].slice(1))),
     settings,
     warnings,
     repaired,

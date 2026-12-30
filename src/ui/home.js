@@ -24,14 +24,14 @@ const FIELD_LABELS = {
 
 const clock = (date) => date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
-/** Re-renders every 30 s so Undo disappears on time. */
+/** The current time on every render, re-rendering every 30 s so Undo disappears on time. */
 function useNow() {
-  const [now, setNow] = useState(() => new Date());
+  const [, setTick] = useState(0);
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 30000);
+    const timer = setInterval(() => setTick((n) => n + 1), 30000);
     return () => clearInterval(timer);
   }, []);
-  return now;
+  return new Date();
 }
 
 function WeatherStrip({ state, settings }) {
@@ -64,10 +64,11 @@ function LaundryPrompt({ reminder, busy, onYes, onNo }) {
     </section>`;
 }
 
-function TodayCard({ event, itemsById, now, busy, onUndo, onWash, onPickAnother }) {
+function TodayCard({ event, itemsById, now, busy, inBasket, onUndo, onWash, onPickAnother }) {
   const top = itemsById.get(String(event.top_id));
   const bottom = itemsById.get(String(event.bottom_id));
   const shoes = itemsById.get(String(event.shoes_id));
+  const washable = [top, bottom].filter((item) => item && !inBasket(item));
   const undoable = canUndo(event, now);
   const deadline = undoDeadline(event);
   const label = (item) => (item ? describe(item) : 'item no longer in the sheet');
@@ -82,10 +83,11 @@ function TodayCard({ event, itemsById, now, busy, onUndo, onWash, onPickAnother 
         <button class="btn" disabled=${busy} onClick=${onUndo}>Undo (until ${clock(deadline)})</button>`}
       <details class="details">
         <summary>Got dirty or wet?</summary>
-        <p class="muted small">Sends it to the laundry basket now, even if it had wears left.</p>
+        <p class="muted small">${washable.length
+          ? `Sends it to the laundry basket now, even if it had wears left.${top && inBasket(top) ? ` The ${top.sub_type} is already there.` : ''}`
+          : 'Both are already in the laundry basket.'}</p>
         <div class="button-row">
-          ${top && html`<button class="btn" disabled=${busy} onClick=${() => onWash(top)}>Wash ${top.sub_type}</button>`}
-          ${bottom && html`<button class="btn" disabled=${busy} onClick=${() => onWash(bottom)}>Wash ${bottom.sub_type}</button>`}
+          ${washable.map((item) => html`<button class="btn" disabled=${busy} onClick=${() => onWash(item)}>Wash ${item.sub_type}</button>`)}
         </div>
       </details>
       <button class="inline-link small" onClick=${onPickAnother}>Pick another outfit for later today</button>
@@ -334,6 +336,7 @@ export function HomeScreen({ storage, data, onNavigate, onDataChange }) {
       itemsById=${itemsById}
       now=${now}
       busy=${busy}
+      inBasket=${(item) => basketItems.some((b) => b.id === item.id)}
       onUndo=${undo}
       onWash=${wash}
       onPickAnother=${() => setPickAnother((v) => !v)}

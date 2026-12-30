@@ -2,7 +2,7 @@
 // between 8 AM and 9 PM. Fetched once a day and kept on the device; yesterday's copy is used if the
 // service is down, and the outfit rules simply skip weather when there is nothing at all.
 
-import { localDate } from './dates.js';
+import { daysBetween, localDate, parseDate } from './dates.js';
 
 const CACHE_KEY = 'wardrobe.weather';
 const TIMEOUT_MS = 8000;
@@ -71,7 +71,10 @@ export async function getWeather(settings, now = new Date()) {
     writeCache({ key, weather });
     return { ...weather, stale: false };
   } catch {
-    return cached ? { ...cached.weather, stale: true } : null;
+    // Yesterday's forecast for the same place is a fair stand-in; anything older is not.
+    const usable = cached && String(cached.key).endsWith(`|${settings.lat}|${settings.lon}`)
+      && daysBetween(parseDate(cached.weather.date), now) === 1;
+    return usable ? { ...cached.weather, stale: true } : null;
   } finally {
     clearTimeout(timer);
   }

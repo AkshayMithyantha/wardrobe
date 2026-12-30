@@ -2,7 +2,7 @@ import { html, useMemo } from '../../lib/preact-htm.js';
 import { describe } from '../items.js';
 import { deriveItemState } from '../state.js';
 import { computeInsights } from '../engine/insights.js';
-import { localDate } from '../dates.js';
+import { daysBetween, localDate } from '../dates.js';
 import { Photo } from './components.js';
 
 function ItemRows({ rows, detail, onOpenItem }) {
@@ -31,7 +31,7 @@ function Section({ title, count, children, empty }) {
 
 const ago = (date, now) => {
   if (!date) return 'never';
-  const days = Math.round((now - date) / 86400000);
+  const days = daysBetween(date, now);
   return days <= 0 ? 'today' : `${days} day${days === 1 ? '' : 's'} ago`;
 };
 

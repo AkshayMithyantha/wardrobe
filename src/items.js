@@ -112,7 +112,10 @@ export function toneFor(colourName) {
 
 /** Appends a new item. Returns the saved item (with id and _row). */
 export async function addItem(sheetId, items, draft) {
-  const item = draftToItem({ ...draft, id: nextItemId(items, draft.category), added_on: today(), retired_on: '' });
+  // IDs come from the sheet as it is now, so an item added on another device meanwhile keeps its number.
+  const column = await sheets.readRange(sheetId, sheets.tabRange(TABS.items, 'A:A'));
+  const taken = [...items, ...column.map((row) => ({ id: (row || [])[0] }))];
+  const item = draftToItem({ ...draft, id: nextItemId(taken, draft.category), added_on: today(), retired_on: '' });
   const result = await sheets.appendRows(sheetId, TABS.items, [itemToRow(item)]);
   const range = (result && result.updates && result.updates.updatedRange) || '';
   const match = /![A-Z]+(\d+)/.exec(range);

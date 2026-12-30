@@ -155,8 +155,8 @@ export function PhotoButtons({ onFile, takeLabel = 'Take photo', chooseLabel = '
     if (file) onFile(file);
   };
   return html`
-    <input ref=${takeRef} type="file" accept="image/*" capture="environment" class="visually-hidden" tabindex="-1" onChange=${handle} />
-    <input ref=${chooseRef} type="file" accept="image/*" class="visually-hidden" tabindex="-1" onChange=${handle} />
+    <input ref=${takeRef} type="file" accept="image/*" capture="environment" class="visually-hidden" tabindex="-1" aria-label=${takeLabel} onChange=${handle} />
+    <input ref=${chooseRef} type="file" accept="image/*" class="visually-hidden" tabindex="-1" aria-label=${chooseLabel} onChange=${handle} />
     <div class="button-row">
       <button type="button" class="btn btn-primary" onClick=${() => takeRef.current.click()}>${takeLabel}</button>
       <button type="button" class="btn" onClick=${() => chooseRef.current.click()}>${chooseLabel}</button>

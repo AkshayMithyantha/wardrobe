@@ -303,3 +303,7 @@ ol.steps li { margin-bottom: 6px; }
 .offline-banner { background: rgba(231, 192, 101, 0.15); border: 1px solid var(--warn); color: var(--warn); border-radius: 10px; padding: 8px 12px; margin-bottom: 12px; font-size: 0.9rem; }
 .whats-new { display: flex; gap: 8px; align-items: flex-start; justify-content: space-between; }
 .whats-new p { margin: 0; }
+
+/* Phase 4: easier to tap, links visible inside text */
+.nav-btn { min-height: 40px; }
+p a.link { text-decoration: underline; }

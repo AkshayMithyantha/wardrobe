@@ -4,11 +4,11 @@
 import { TABS, HEADERS } from './schema.js';
 import * as sheets from './google/sheets.js';
 import { isoWithOffset, localDate, parseDate } from './dates.js';
+import { UNDO_WINDOW_MS } from './state.js';
 
 const WEAR_HEADERS = HEADERS[TABS.wear];
 const FEEDBACK_HEADERS = HEADERS[TABS.feedback];
 const UNDO_COLUMN = sheets.columnLetter(WEAR_HEADERS.indexOf('undone_at'));
-export const UNDO_WINDOW_MS = 3 * 60 * 60 * 1000;
 
 const pad = (n) => String(n).padStart(2, '0');
 

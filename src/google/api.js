@@ -14,6 +14,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Set when a save was cut short by an expired sign-in; Home then says so after the sign-in is renewed. */
+export const UNSAVED_KEY = 'wardrobe.unsaved';
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const backoffMs = (attempt) => 500 * 2 ** attempt + Math.floor(Math.random() * 250);
 
@@ -28,7 +31,8 @@ function readableError(status, text) {
   return `Google returned HTTP ${status}${message ? `: ${message}` : ''}`;
 }
 
-function expireAndReauth() {
+function expireAndReauth(method) {
+  if (method !== 'GET') sessionStorage.setItem(UNSAVED_KEY, '1');
   auth.clearToken();
   if (auth.canTrySilent()) auth.startSignIn({ silent: true });
   return new auth.AuthExpiredError();
@@ -41,7 +45,7 @@ function expireAndReauth() {
  */
 export async function googleFetch(url, { method = 'GET', headers = {}, body, json, raw = false } = {}) {
   const token = auth.currentToken();
-  if (!token) throw expireAndReauth();
+  if (!token) throw expireAndReauth(method);
 
   const requestHeaders = { Authorization: `Bearer ${token.accessToken}`, ...headers };
   let payload = body;
@@ -62,16 +66,19 @@ export async function googleFetch(url, { method = 'GET', headers = {}, body, jso
       throw new ApiError('Could not reach Google. Check the internet connection and try again.', 0, String(networkError));
     }
 
-    if (response.status === 401) throw expireAndReauth();
+    if (response.status === 401) throw expireAndReauth(method);
 
-    if ((response.status === 429 || response.status >= 500) && attempt < MAX_RETRIES) {
+    // Drive reports "too many requests" as 403 with a rate-limit reason: treat it like 429.
+    const rateLimited = response.status === 403 && /rateLimitExceeded/i.test(await response.clone().text());
+
+    if ((rateLimited || response.status === 429 || response.status >= 500) && attempt < MAX_RETRIES) {
       await sleep(backoffMs(attempt));
       continue;
     }
 
     if (!response.ok) {
       const text = await response.text();
-      throw new ApiError(readableError(response.status, text), response.status, text);
+      throw new ApiError(readableError(response.status, text), rateLimited ? 429 : response.status, text);
     }
 
     if (raw) return response;

@@ -16,6 +16,7 @@ import { friendlyMessage } from './ui/errors.js';
 import { recordTiming, sinceLoad } from './timings.js';
 import { APP_VERSION, WHATS_NEW } from './version.js';
 import { localDate } from './dates.js';
+import { UNSAVED_KEY } from './google/api.js';
 
 const RETURN_REFRESH_MS = 30 * 60 * 1000;
 const SEEN_VERSION_KEY = 'wardrobe.seenVersion';
@@ -31,6 +32,18 @@ function useOnline() {
     return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); };
   }, []);
   return online;
+}
+
+/** Shown once after an expired sign-in interrupted a save. */
+function UnsavedNote() {
+  const [show, setShow] = useState(() => sessionStorage.getItem(UNSAVED_KEY) === '1');
+  useEffect(() => { sessionStorage.removeItem(UNSAVED_KEY); }, []);
+  if (!show) return null;
+  return html`
+    <section class="card card-note whats-new" role="alert">
+      <p><strong>Your last tap was not saved.</strong> Google sign-in had expired and has now been renewed. Please do it again.</p>
+      <button class="inline-link" onClick=${() => setShow(false)}>OK</button>
+    </section>`;
 }
 
 function WhatsNew() {
@@ -50,7 +63,7 @@ function WhatsNew() {
   return html`
     <section class="card card-note whats-new" role="status">
       <p><strong>Updated to ${APP_VERSION}.</strong> ${note}</p>
-      <button class="inline-link" onClick=${dismiss} aria-label="Dismiss">OK</button>
+      <button class="inline-link" onClick=${dismiss}>OK</button>
     </section>`;
 }
 import { AddScreen } from './ui/add.js';
@@ -215,7 +228,7 @@ function App() {
       return html`
         <${Header} page=${page} onNavigate=${navigate} />
         ${!online && html`<p class="offline-banner" role="status">You're offline. Saving and new photos need the internet.</p>`}
-        ${page === 'home' && html`<${WhatsNew} />`}
+        ${page === 'home' && html`<${UnsavedNote} /><${WhatsNew} />`}
         ${body}`;
     }
     default:
@@ -223,5 +236,7 @@ function App() {
   }
 }
 
-render(html`<${App} />`, document.getElementById('app'));
+const root = document.getElementById('app');
+root.textContent = ''; // removes the "Loading…" line from index.html
+render(html`<${App} />`, root);
 registerServiceWorker();

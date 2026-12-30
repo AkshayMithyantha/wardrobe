@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow">
+<title>Wardrobe tests</title><link rel="stylesheet" href="styles.css"></head>
+<body><main id="app"><section class="card"><h1 id="sum">Running tests…</h1><p class="muted small">Checks the outfit, laundry and undo rules in this browser with a made-up wardrobe. It never touches your data.</p></section><section class="card"><ul class="checks" id="list"></ul></section></main>
+<script type="module">
+  const sum = document.getElementById('sum'); const list = document.getElementById('list');
+  try {
+    const { tests } = await import('./tests/logic.js'); let bad = 0;
+    for (const t of tests) {
+      let error = ''; try { await t.fn(); } catch (e) { error = e.message; bad += 1; }
+      const li = document.createElement('li'); const mark = document.createElement('span'); mark.className = `check-mark ${error ? 'todo' : 'ok'}`; mark.textContent = error ? '✗' : '✓';
+      const text = document.createElement('span'); text.textContent = `${t.id} · ${t.name}${error ? ` — ${error}` : ''}`; li.append(mark, text); if (error) list.prepend(li); else list.append(li);
+    }
+    sum.textContent = bad ? `${bad} of ${tests.length} tests FAILED` : `All ${tests.length} tests passed`;
+  } catch (e) { sum.textContent = `Could not run the tests: ${e.message}`; }
+</script></body></html>

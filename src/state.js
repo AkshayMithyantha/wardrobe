@@ -8,6 +8,8 @@ import { isRetired } from './items.js';
 import { parseDate, daysBetween, startOfDay, localDate } from './dates.js';
 
 export const STATUS = { clean: 'clean', rotation: 'rotation', laundry: 'laundry', retired: 'retired' };
+/** Undo is offered this long after Wear this. */
+export const UNDO_WINDOW_MS = 3 * 60 * 60 * 1000;
 const SLOTS = ['top_id', 'bottom_id', 'shoes_id'];
 
 export function isActiveEvent(event) {
@@ -106,13 +108,16 @@ export function laundryBasket(derived) {
   return [...derived.items.values()].filter((s) => s.status === STATUS.laundry).map((s) => s.id);
 }
 
-/** The latest wear today that has not been undone, or null. */
+/**
+ * The latest wear today that has not been undone, or null. A late-evening pick stays until its
+ * undo window closes, even past midnight.
+ */
 export function todaysWear(wearLog, now = new Date()) {
   const today = localDate(now);
   const worn = wearLog
     .filter((e) => String(e.type).trim() === 'wear' && isActiveEvent(e))
     .map((e) => ({ e, date: parseDate(e.at) }))
-    .filter(({ date }) => date && localDate(date) === today && date <= now)
+    .filter(({ date }) => date && date <= now && (localDate(date) === today || now - date < UNDO_WINDOW_MS))
     .sort((a, b) => b.date - a.date);
   return worn.length ? worn[0].e : null;
 }
