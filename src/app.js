@@ -69,6 +69,9 @@ function App() {
   const updateItems = useCallback((change) => {
     setState((current) => ({ ...current, data: { ...current.data, items: change(current.data.items) } }));
   }, []);
+  const onDataChange = useCallback((change) => {
+    setState((current) => ({ ...current, data: change(current.data) }));
+  }, []);
   const onItemAdded = useCallback((item) => updateItems((items) => [...items, item]), [updateItems]);
   const onItemUpdated = useCallback(
     (item) => updateItems((items) => items.map((existing) => (existing.id === item.id ? item : existing))),
@@ -134,11 +137,11 @@ function App() {
       } else if (page === 'add') {
         body = html`<${AddScreen} storage=${storage} data=${data} onItemAdded=${onItemAdded} />`;
       } else if (page === 'items' && editing) {
-        body = html`<${EditItemScreen} key=${editing.id} item=${editing} storage=${storage} onItemUpdated=${onItemUpdated} onBack=${() => setEditId(null)} />`;
+        body = html`<${EditItemScreen} key=${editing.id} item=${editing} data=${data} storage=${storage} onItemUpdated=${onItemUpdated} onDataChange=${onDataChange} onBack=${() => setEditId(null)} />`;
       } else if (page === 'items') {
         body = html`<${ItemsScreen} data=${data} onEdit=${(id) => { setEditId(id); window.scrollTo(0, 0); }} onNavigate=${navigate} />`;
       } else {
-        body = html`<${HomeScreen} storage=${storage} data=${data} onNavigate=${navigate} />`;
+        body = html`<${HomeScreen} storage=${storage} data=${data} onNavigate=${navigate} onDataChange=${onDataChange} />`;
       }
       return html`<${Header} page=${page} onNavigate=${navigate} />${body}`;
     }

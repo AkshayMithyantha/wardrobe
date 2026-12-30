@@ -31,7 +31,11 @@ function buildPool(category, ctx, windows) {
     const s = states.get(String(item.id));
     return s && (s.status === STATUS.clean || s.status === STATUS.rotation);
   });
+  const beforeOccasion = pool;
   keep('occasion', (item) => occasionProblem(item, occasion) === '');
+  const blocked = beforeOccasion
+    .map((item) => ({ item, problem: occasionProblem(item, occasion) }))
+    .filter(({ problem }) => problem && problem !== 'not tagged for this occasion');
   if (category === 'Top') keep('sweater', (item) => item.sub_type !== 'sweater' || weather.cold);
   if (weather.rainy) keep('rain', (item) => item.tone !== 'light');
   keep('window', (item) => {
@@ -43,15 +47,17 @@ function buildPool(category, ctx, windows) {
     }
     return true;
   });
-  return { pool, stages };
+  return { pool, stages, blocked };
 }
 
-function diagnose(category, stages, ctx, windows) {
+function diagnose(category, stages, ctx, windows, blocked = []) {
   const [one, many] = NOUNS[category];
   const empty = stages.find((stage) => stage.count === 0);
   switch (empty && empty.label) {
     case 'available': return `No clean ${many}: everything is in the laundry or retired.`;
-    case 'occasion': return `No clean ${many} suit ${ctx.occasion}. Check the occasion tags in Items.`;
+    case 'occasion': return blocked.length
+      ? `Your ${ctx.occasion} ${many} are blocked by a rule: ${blocked.map(({ item, problem }) => `${describe(item)} (${problem})`).join('; ')}.`
+      : `No clean ${many} are tagged for ${ctx.occasion}. Add the occasion to the right items in Items.`;
     case 'sweater': return `Only sweaters are left for ${ctx.occasion}, and it is too warm for one.`;
     case 'rain': return `Rain is likely, and every ${ctx.occasion} ${one} that is clean is light-toned.`;
     case 'window': return category === 'Top'
@@ -64,8 +70,8 @@ function diagnose(category, stages, ctx, windows) {
 function buildCandidates(ctx, windows) {
   const pools = {};
   for (const category of CATEGORIES) {
-    const { pool, stages } = buildPool(category, ctx, windows);
-    if (!pool.length) return { candidates: [], diagnosis: diagnose(category, stages, ctx, windows) };
+    const { pool, stages, blocked } = buildPool(category, ctx, windows);
+    if (!pool.length) return { candidates: [], diagnosis: diagnose(category, stages, ctx, windows, blocked) };
     pools[category] = pool;
   }
 
@@ -97,21 +103,26 @@ function buildCandidates(ctx, windows) {
   return { candidates, diagnosis };
 }
 
-/** Walks the ranked list into batches: a top appears once in all 9; a bottom at most twice per batch. */
+/**
+ * Walks the ranked list into batches: a top appears once in all 9; within a batch a bottom appears
+ * at most twice and each pair of shoes once (relaxed only when the wardrobe cannot fill the batch).
+ */
 export function pickDiverse(candidates, sizes = BATCH_SIZES) {
   const usedTops = new Set();
   const picked = [];
   sizes.forEach((size, batchIndex) => {
     const batch = [];
     const bottoms = new Map();
+    const shoes = new Set();
     for (const strict of [true, false]) {
       for (const c of candidates) {
         if (batch.length >= size) break;
         if (usedTops.has(c.top.id) || batch.includes(c)) continue;
-        if (strict && (bottoms.get(c.bottom.id) || 0) >= 2) continue;
+        if (strict && ((bottoms.get(c.bottom.id) || 0) >= 2 || shoes.has(c.shoes.id))) continue;
         batch.push(c);
         usedTops.add(c.top.id);
         bottoms.set(c.bottom.id, (bottoms.get(c.bottom.id) || 0) + 1);
+        shoes.add(c.shoes.id);
       }
     }
     batch.forEach((c) => picked.push({ ...c, batch: batchIndex }));

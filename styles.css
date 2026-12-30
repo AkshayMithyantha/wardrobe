@@ -283,3 +283,12 @@ ol.steps li { margin-bottom: 6px; }
 .outfit-reason { margin: 0 2px 2px; color: var(--muted); font-size: 0.88rem; }
 .details-card summary { cursor: pointer; font-weight: 600; }
 .details-card[open] summary { margin-bottom: 8px; }
+
+/* Milestone 6: wear, undo, laundry, thumbs-down */
+.outfit-actions { display: flex; gap: 8px; margin-top: 8px; }
+.outfit-actions .btn { flex: 1; margin-top: 0; }
+.outfit-disliked { opacity: 0.55; }
+.today { border-color: var(--good); }
+.today .outfit-items { margin-bottom: 8px; }
+.basket { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.status-chip { align-self: flex-start; margin-top: 2px; padding: 0 6px; border-radius: 6px; background: var(--surface-2); color: var(--warn); font-size: 0.75rem; }

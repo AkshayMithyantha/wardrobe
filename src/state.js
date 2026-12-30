@@ -5,7 +5,7 @@
 
 import { WEARS_BEFORE_WASH } from './vocab.js';
 import { isRetired } from './items.js';
-import { parseDate, daysBetween } from './dates.js';
+import { parseDate, daysBetween, startOfDay, localDate } from './dates.js';
 
 export const STATUS = { clean: 'clean', rotation: 'rotation', laundry: 'laundry', retired: 'retired' };
 const SLOTS = ['top_id', 'bottom_id', 'shoes_id'];
@@ -29,6 +29,7 @@ export function deriveItemState(items, wearLog, feedback, now = new Date()) {
   for (const item of items) {
     const max = WEARS_BEFORE_WASH[item.sub_type] ?? 1;
     states.set(String(item.id), {
+      id: String(item.id),
       maxWears: max,
       wearsLeft: max,
       inLaundry: false,
@@ -98,4 +99,41 @@ export function deriveItemState(items, wearLog, feedback, now = new Date()) {
   }
 
   return { items: states, pairDislikes, lastLaundryDone };
+}
+
+/** IDs of items now in the laundry basket. */
+export function laundryBasket(derived) {
+  return [...derived.items.values()].filter((s) => s.status === STATUS.laundry).map((s) => s.id);
+}
+
+/** The latest wear today that has not been undone, or null. */
+export function todaysWear(wearLog, now = new Date()) {
+  const today = localDate(now);
+  const worn = wearLog
+    .filter((e) => String(e.type).trim() === 'wear' && isActiveEvent(e))
+    .map((e) => ({ e, date: parseDate(e.at) }))
+    .filter(({ date }) => date && localDate(date) === today && date <= now)
+    .sort((a, b) => b.date - a.date);
+  return worn.length ? worn[0].e : null;
+}
+
+/**
+ * Should the "Is the laundry done?" prompt show? Due when the basket has something in it, at least
+ * reminder_after_days have passed since the last Laundry done (or since the first wear, before any),
+ * and the owner has not snoozed it past today. Returns { due, days, basket }.
+ */
+export function laundryReminder(derived, wearLog, settings, now = new Date()) {
+  const basket = laundryBasket(derived).length;
+  if (!basket) return { due: false, days: 0, basket };
+  let since = derived.lastLaundryDone;
+  if (!since) {
+    const wears = wearLog.filter((e) => String(e.type).trim() === 'wear' && isActiveEvent(e)).map((e) => parseDate(e.at)).filter(Boolean);
+    since = wears.length ? new Date(Math.min(...wears)) : null;
+  }
+  if (!since) return { due: false, days: 0, basket };
+  const days = daysBetween(since, now);
+  if (days < settings.reminder_after_days) return { due: false, days, basket };
+  const snoozeUntil = parseDate(settings.reminder_snooze_until);
+  if (snoozeUntil && startOfDay(now) < startOfDay(snoozeUntil)) return { due: false, days, basket, snoozed: true };
+  return { due: true, days, basket };
 }

@@ -1,11 +1,16 @@
 import { html, useState, useEffect, useMemo } from '../../lib/preact-htm.js';
 import { CATEGORIES, SUB_TYPES, WARDROBE_TARGETS, OCCASIONS } from '../vocab.js';
 import { isRetired, describe } from '../items.js';
-import { TAB_ORDER, SETTINGS } from '../schema.js';
 import { aiAccuracy } from '../ai/accuracy.js';
-import { deriveItemState } from '../state.js';
+import {
+  deriveItemState, laundryBasket, laundryReminder, todaysWear,
+} from '../state.js';
 import { getWeather, weatherRules } from '../weather.js';
 import { generateOutfits, BATCH_SIZES } from '../engine/generate.js';
+import {
+  appendEvent, undoEvent, canUndo, undoDeadline, appendFeedback, updateSetting,
+} from '../events.js';
+import { localDate } from '../dates.js';
 import { Photo } from './components.js';
 
 const FIELD_LABELS = {
@@ -13,6 +18,18 @@ const FIELD_LABELS = {
   pattern: 'pattern', pattern_scale: 'pattern scale', fabric: 'fabric', formality: 'occasions',
   season: 'season', tone: 'tone', sleeve: 'sleeve',
 };
+
+const clock = (date) => date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+/** Re-renders every 30 s so Undo disappears on time. */
+function useNow() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  return now;
+}
 
 function WeatherStrip({ state, settings }) {
   if (state.loading) return html`<p class="weather muted small">Checking ${settings.city} weather…</p>`;
@@ -32,9 +49,50 @@ function WeatherStrip({ state, settings }) {
     </p>`;
 }
 
-function OutfitCard({ outfit, index }) {
+function LaundryPrompt({ reminder, busy, onYes, onNo }) {
   return html`
-    <article class="outfit" aria-label=${`Outfit ${index + 1}`}>
+    <section class="card card-note" role="alertdialog" aria-label="Laundry reminder">
+      <h2>Is the laundry done?</h2>
+      <p class="muted">${reminder.days} days since the last wash, ${reminder.basket} item${reminder.basket === 1 ? '' : 's'} in the basket.</p>
+      <div class="button-row">
+        <button class="btn btn-primary" disabled=${busy} onClick=${onYes}>Yes, all clean</button>
+        <button class="btn" disabled=${busy} onClick=${onNo}>Not yet</button>
+      </div>
+    </section>`;
+}
+
+function TodayCard({ event, itemsById, now, busy, onUndo, onWash, onPickAnother }) {
+  const top = itemsById.get(String(event.top_id));
+  const bottom = itemsById.get(String(event.bottom_id));
+  const shoes = itemsById.get(String(event.shoes_id));
+  const undoable = canUndo(event, now);
+  const deadline = undoDeadline(event);
+  const label = (item) => (item ? describe(item) : 'item no longer in the sheet');
+  return html`
+    <section class="card today">
+      <h2>Wearing today${event.occasion ? ` · ${event.occasion}` : ''}</h2>
+      <div class="outfit-photos">
+        ${[top, bottom, shoes].map((item) => html`<${Photo} fileId=${item && item.photo_id} label=${label(item)} className="outfit-photo" />`)}
+      </div>
+      <p class="outfit-items">${[top, bottom, shoes].map(label).join(' · ')}${event.belt ? html` · <span class="belt">${event.belt} belt</span>` : ''}</p>
+      ${undoable && html`
+        <button class="btn" disabled=${busy} onClick=${onUndo}>Undo (until ${clock(deadline)})</button>`}
+      <details class="details">
+        <summary>Got dirty or wet?</summary>
+        <p class="muted small">Sends it to the laundry basket now, even if it had wears left.</p>
+        <div class="button-row">
+          ${top && html`<button class="btn" disabled=${busy} onClick=${() => onWash(top)}>Wash ${top.sub_type}</button>`}
+          ${bottom && html`<button class="btn" disabled=${busy} onClick=${() => onWash(bottom)}>Wash ${bottom.sub_type}</button>`}
+        </div>
+      </details>
+      <button class="inline-link small" onClick=${onPickAnother}>Pick another outfit for later today</button>
+    </section>`;
+}
+
+function OutfitCard({ outfit, index, state, disabled, onWear, onDislike }) {
+  const disliked = state === 'disliked';
+  return html`
+    <article class=${`outfit ${disliked ? 'outfit-disliked' : ''}`} aria-label=${`Outfit ${index + 1}`}>
       <div class="outfit-photos">
         <${Photo} fileId=${outfit.top.photo_id} label=${describe(outfit.top)} className="outfit-photo" />
         <${Photo} fileId=${outfit.bottom.photo_id} label=${describe(outfit.bottom)} className="outfit-photo" />
@@ -42,11 +100,32 @@ function OutfitCard({ outfit, index }) {
       </div>
       <p class="outfit-items">${outfit.summary} · <span class="belt">${outfit.belt} belt</span></p>
       <p class="outfit-reason">${outfit.reason}</p>
+      <div class="outfit-actions">
+        <button class="btn btn-primary" disabled=${disabled || disliked} onClick=${onWear}>
+          ${state === 'wearing' ? 'Saving…' : 'Wear this'}
+        </button>
+        <button class="btn btn-quiet" disabled=${disabled || disliked} onClick=${onDislike} aria-label="Thumbs down: this pairing doesn't work">
+          ${disliked ? 'Noted, shown less' : state === 'disliking' ? 'Saving…' : "👎 Doesn't work"}
+        </button>
+      </div>
     </article>
   `;
 }
 
-function CatalogueCard({ storage, data, onNavigate }) {
+function LaundryCard({ basketItems, busy, onDone }) {
+  if (!basketItems.length) return null;
+  return html`
+    <details class="card details-card">
+      <summary>Laundry basket: ${basketItems.length} item${basketItems.length === 1 ? '' : 's'}</summary>
+      <div class="basket">
+        ${basketItems.map((item) => html`<${Photo} key=${item.id} fileId=${item.photo_id} label=${describe(item)} className="thumb" />`)}
+      </div>
+      <p class="muted small">Jeans and trousers with wears left stay in rotation and are not in the basket.</p>
+      <button class="btn btn-primary" disabled=${busy} onClick=${onDone}>Laundry done</button>
+    </details>`;
+}
+
+function CatalogueCard({ data, onNavigate }) {
   const active = data.items.filter((item) => !isRetired(item));
   const totalTarget = Object.values(WARDROBE_TARGETS).reduce((a, b) => a + b, 0);
   const acc = aiAccuracy(active);
@@ -73,18 +152,24 @@ function CatalogueCard({ storage, data, onNavigate }) {
       ${acc.rate !== null && html`
         <p class="muted small">Gemini tags kept as suggested: ${Math.round(acc.rate * 100)}% of ${acc.suggested}.
           ${worst && worst.kept < worst.suggested ? ` Most corrected: ${FIELD_LABELS[acc.worstField]}.` : ''}</p>`}
-      ${storage.created && html`<p class="muted small">Created your Wardrobe folder and data sheet (${TAB_ORDER.length} tabs, ${SETTINGS.length} settings).</p>`}
       <button class="btn" onClick=${() => onNavigate('items')}>See items</button>
       <p class="muted small">Planned total about ${totalTarget}.</p>
     </details>
   `;
 }
 
-export function HomeScreen({ storage, data, onNavigate }) {
+export function HomeScreen({ storage, data, onNavigate, onDataChange }) {
   const { settings } = data;
+  const sheetId = storage.files.sheet.id;
+  const now = useNow();
   const [weather, setWeather] = useState({ loading: true, rules: weatherRules(null, settings) });
   const [occasion, setOccasion] = useState('');
   const [shown, setShown] = useState(BATCH_SIZES[0]);
+  const [frozenFeedback, setFrozenFeedback] = useState(data.feedback);
+  const [cardStates, setCardStates] = useState({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [pickAnother, setPickAnother] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -92,63 +177,158 @@ export function HomeScreen({ storage, data, onNavigate }) {
     return () => { alive = false; };
   }, [settings.lat, settings.lon, settings.sweater_below_c, settings.rain_prob_pct]);
 
-  const derived = useMemo(
-    () => deriveItemState(data.items, data.wearLog, data.feedback),
-    [data.items, data.wearLog, data.feedback],
-  );
+  const itemsById = useMemo(() => new Map(data.items.map((item) => [String(item.id), item])), [data.items]);
+  const live = useMemo(() => deriveItemState(data.items, data.wearLog, data.feedback, new Date()), [data.items, data.wearLog, data.feedback]);
+  // Outfits are ranked with the feedback as it was when the occasion was picked, so a thumbs-down
+  // marks the card instead of reshuffling the list under your finger.
+  const forEngine = useMemo(() => deriveItemState(data.items, data.wearLog, frozenFeedback, new Date()), [data.items, data.wearLog, frozenFeedback]);
+
+  const today = todaysWear(data.wearLog, now);
+  const reminder = laundryReminder(live, data.wearLog, settings, now);
+  const basketItems = laundryBasket(live).map((id) => itemsById.get(id)).filter(Boolean);
+  const showPicker = !today || pickAnother;
 
   const result = useMemo(() => {
-    if (!occasion || weather.loading) return null;
+    if (!occasion || weather.loading || !showPicker) return null;
     return generateOutfits({
       items: data.items,
-      states: derived.items,
-      pairDislikes: derived.pairDislikes,
+      states: forEngine.items,
+      pairDislikes: forEngine.pairDislikes,
       settings,
       occasion,
       weather: weather.rules,
       now: new Date(),
     });
-  }, [occasion, weather, derived, data.items, settings]);
+  }, [occasion, weather, forEngine, data.items, settings, showPicker]);
+
+  const run = async (action) => {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+    } catch (err) {
+      setError(err.message || String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const choose = (next) => {
     setOccasion(next);
     setShown(BATCH_SIZES[0]);
+    setFrozenFeedback(data.feedback);
+    setCardStates({});
   };
+
+  const wear = (outfit, index) => run(async () => {
+    setCardStates((s) => ({ ...s, [outfit.key]: 'wearing' }));
+    try {
+      const event = await appendEvent(sheetId, {
+        type: 'wear',
+        occasion,
+        top_id: outfit.top.id,
+        bottom_id: outfit.bottom.id,
+        shoes_id: outfit.shoes.id,
+        belt: outfit.belt,
+        fallback: result && result.fallback ? 'yes' : '',
+        batch_rank: index + 1,
+      });
+      onDataChange((d) => ({ ...d, wearLog: [...d.wearLog, event] }));
+      setPickAnother(false);
+      setOccasion('');
+      window.scrollTo(0, 0);
+    } finally {
+      setCardStates((s) => ({ ...s, [outfit.key]: undefined }));
+    }
+  });
+
+  const dislike = (outfit) => run(async () => {
+    setCardStates((s) => ({ ...s, [outfit.key]: 'disliking' }));
+    try {
+      const row = await appendFeedback(sheetId, { top_id: outfit.top.id, bottom_id: outfit.bottom.id, shoes_id: outfit.shoes.id });
+      onDataChange((d) => ({ ...d, feedback: [...d.feedback, row] }));
+      setCardStates((s) => ({ ...s, [outfit.key]: 'disliked' }));
+    } catch (err) {
+      setCardStates((s) => ({ ...s, [outfit.key]: undefined }));
+      throw err;
+    }
+  });
+
+  const undo = () => run(async () => {
+    const updated = await undoEvent(sheetId, today);
+    onDataChange((d) => ({ ...d, wearLog: d.wearLog.map((e) => (e.event_id === updated.event_id ? updated : e)) }));
+  });
+
+  const wash = (item) => run(async () => {
+    const field = item.category === 'Top' ? 'top_id' : 'bottom_id';
+    const event = await appendEvent(sheetId, { type: 'early_wash', [field]: item.id });
+    onDataChange((d) => ({ ...d, wearLog: [...d.wearLog, event] }));
+  });
+
+  const laundryDone = () => run(async () => {
+    const event = await appendEvent(sheetId, { type: 'laundry_done' });
+    onDataChange((d) => ({ ...d, wearLog: [...d.wearLog, event] }));
+  });
+
+  const snooze = () => run(async () => {
+    const until = new Date(now);
+    until.setDate(until.getDate() + settings.reminder_snooze_days);
+    const value = await updateSetting(sheetId, 'reminder_snooze_until', localDate(until));
+    onDataChange((d) => ({ ...d, settings: { ...d.settings, reminder_snooze_until: value } }));
+  });
 
   const visible = result ? result.outfits.slice(0, shown) : [];
   const more = result && shown < result.outfits.length;
-  const step = BATCH_SIZES[1];
-
   const notes = data.warnings || [];
 
   return html`
     ${notes.length > 0 && html`<section class="card card-note">${notes.map((note) => html`<p>${note}</p>`)}</section>`}
+    ${error && html`<p class="status status-bad" role="alert">${error}</p>`}
+    ${reminder.due && html`<${LaundryPrompt} reminder=${reminder} busy=${busy} onYes=${laundryDone} onNo=${snooze} />`}
     <${WeatherStrip} state=${weather} settings=${settings} />
-    <section class="occasions" role="group" aria-label="Occasion">
-      ${OCCASIONS.map((o) => html`
-        <button class=${`occasion ${occasion === o ? 'on' : ''}`} aria-pressed=${occasion === o} onClick=${() => choose(o)}>${o}</button>
-      `)}
-    </section>
 
-    ${!occasion && html`<p class="muted center-text">Pick today's occasion.</p>`}
-    ${occasion && weather.loading && html`<p class="muted center-text">Checking the weather first…</p>`}
+    ${today && html`<${TodayCard}
+      event=${today}
+      itemsById=${itemsById}
+      now=${now}
+      busy=${busy}
+      onUndo=${undo}
+      onWash=${wash}
+      onPickAnother=${() => setPickAnother((v) => !v)}
+    />`}
 
-    ${result && result.fallback && result.outfits.length > 0 && html`
-      <p class="status small">Fewer fresh options today, so recently worn items are allowed back sooner.</p>`}
-    ${result && !result.outfits.length && html`
-      <section class="card card-error"><h2>No outfit fits today</h2><p>${result.emptyReason}</p></section>`}
-
-    ${visible.map((outfit, i) => html`<${OutfitCard} key=${outfit.key} outfit=${outfit} index=${i} />`)}
-
-    ${result && result.outfits.length > 0 && html`
-      ${more
-        ? html`<button class="btn" onClick=${() => setShown((n) => n + step)}>Show me others</button>`
-        : html`<p class="muted small center-text">${result.outfits.length < 9
-          ? `That is every good match for ${occasion} today (${result.outfits.length}).`
-          : 'That is all 9 for today. Pick one of these.'}</p>`}
-      <p class="muted small center-text">Wear this, Undo and laundry tracking arrive in Milestone 6.</p>
+    ${showPicker && html`
+      <section class="occasions" role="group" aria-label="Occasion">
+        ${OCCASIONS.map((o) => html`
+          <button class=${`occasion ${occasion === o ? 'on' : ''}`} aria-pressed=${occasion === o} onClick=${() => choose(o)}>${o}</button>
+        `)}
+      </section>
+      ${!occasion && html`<p class="muted center-text">Pick ${today ? 'the occasion for later' : "today's occasion"}.</p>`}
+      ${occasion && weather.loading && html`<p class="muted center-text">Checking the weather first…</p>`}
+      ${result && result.fallback && result.outfits.length > 0 && html`
+        <p class="status small">Fewer fresh options today, so recently worn items are allowed back sooner.</p>`}
+      ${result && !result.outfits.length && html`
+        <section class="card card-error"><h2>No outfit fits today</h2><p>${result.emptyReason}</p></section>`}
+      ${visible.map((outfit, i) => html`<${OutfitCard}
+        key=${outfit.key}
+        outfit=${outfit}
+        index=${i}
+        state=${cardStates[outfit.key]}
+        disabled=${busy}
+        onWear=${() => wear(outfit, i)}
+        onDislike=${() => dislike(outfit)}
+      />`)}
+      ${result && result.outfits.length > 0 && html`
+        ${more
+          ? html`<button class="btn" onClick=${() => setShown((n) => n + BATCH_SIZES[1])}>Show me others</button>`
+          : html`<p class="muted small center-text">${result.outfits.length < 9
+            ? `That is every good match for ${occasion} today (${result.outfits.length}).`
+            : 'That is all 9 for today. Pick one of these.'}</p>`}
+      `}
     `}
 
-    <${CatalogueCard} storage=${storage} data=${data} onNavigate=${onNavigate} />
+    <${LaundryCard} basketItems=${basketItems} busy=${busy} onDone=${laundryDone} />
+    <${CatalogueCard} data=${data} onNavigate=${onNavigate} />
   `;
 }
+

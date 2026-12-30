@@ -1,9 +1,26 @@
-import { html, useState } from '../../lib/preact-htm.js';
+import { html, useState, useMemo } from '../../lib/preact-htm.js';
 import { CATEGORIES } from '../vocab.js';
 import {
   isRetired, describe, itemToDraft, draftToItem, updateItem, today,
 } from '../items.js';
 import { trashFile } from '../google/drive.js';
+import { deriveItemState, STATUS } from '../state.js';
+import { appendEvent } from '../events.js';
+import { daysBetween } from '../dates.js';
+
+/** Short status label for an item, or '' when it is simply clean. */
+function statusLabel(state) {
+  if (!state) return '';
+  if (state.status === STATUS.laundry) return 'in laundry';
+  if (state.status === STATUS.rotation) return `in rotation · ${state.wearsLeft} wear${state.wearsLeft === 1 ? '' : 's'} left`;
+  return '';
+}
+
+function wearSummary(state, now = new Date()) {
+  if (!state || !state.wearTotal) return 'Not worn yet.';
+  const days = daysBetween(state.lastWorn, now);
+  return `Worn ${state.wearTotal} time${state.wearTotal === 1 ? '' : 's'}; last ${days === 0 ? 'today' : `${days} day${days === 1 ? '' : 's'} ago`}.`;
+}
 import { ItemForm } from './item-form.js';
 import { Photo, PhotoButtons, UploadPreview, usePhotoUpload } from './components.js';
 
@@ -17,6 +34,7 @@ export function ItemsScreen({ data, onEdit, onNavigate }) {
   const [show, setShow] = useState('active');
   const retiredCount = data.items.filter(isRetired).length;
   const list = data.items.filter((item) => (show === 'active' ? !isRetired(item) : isRetired(item)));
+  const derived = useMemo(() => deriveItemState(data.items, data.wearLog, data.feedback), [data.items, data.wearLog, data.feedback]);
 
   return html`
     <section class="card">
@@ -46,6 +64,7 @@ export function ItemsScreen({ data, onEdit, onNavigate }) {
                   <span class="item-text">
                     <span class="item-title">${describe(item)}</span>
                     <span class="muted small">${item.id} · ${shortOccasions(item)}</span>
+                    ${statusLabel(derived.items.get(String(item.id))) && html`<span class="status-chip">${statusLabel(derived.items.get(String(item.id)))}</span>`}
                   </span>
                 </button>
               </li>
@@ -58,9 +77,25 @@ export function ItemsScreen({ data, onEdit, onNavigate }) {
 }
 
 /** Edit one item, change its photo, retire or restore it. */
-export function EditItemScreen({ item, storage, onItemUpdated, onBack }) {
+export function EditItemScreen({ item, data, storage, onItemUpdated, onDataChange, onBack }) {
   const upload = usePhotoUpload(storage.files.photos.id);
   const [retireState, setRetireState] = useState({ busy: false, error: '' });
+  const [washState, setWashState] = useState({ busy: false, error: '' });
+  const derived = useMemo(() => deriveItemState(data.items, data.wearLog, data.feedback), [data.items, data.wearLog, data.feedback]);
+  const itemState = derived.items.get(String(item.id));
+  const washable = item.category !== 'Shoes' && itemState && (itemState.status === STATUS.clean || itemState.status === STATUS.rotation);
+
+  const sendToWash = async () => {
+    setWashState({ busy: true, error: '' });
+    try {
+      const field = item.category === 'Top' ? 'top_id' : 'bottom_id';
+      const event = await appendEvent(storage.files.sheet.id, { type: 'early_wash', [field]: item.id });
+      onDataChange((d) => ({ ...d, wearLog: [...d.wearLog, event] }));
+      setWashState({ busy: false, error: '' });
+    } catch (error) {
+      setWashState({ busy: false, error: error.message });
+    }
+  };
   const sheetId = storage.files.sheet.id;
   const retired = isRetired(item);
 
@@ -103,6 +138,7 @@ export function EditItemScreen({ item, storage, onItemUpdated, onBack }) {
         <button class="inline-link" onClick=${cancel}>Back</button>
       </div>
       ${retired && html`<p class="status status-bad">Retired on ${item.retired_on}. It is left out of suggestions, laundry and insights; its history is kept.</p>`}
+      <p class="muted small">${wearSummary(itemState)}${statusLabel(itemState) ? ` Now ${statusLabel(itemState)}.` : ''}${itemState && itemState.dislikes ? ` ${itemState.dislikes} thumbs-down.` : ''}</p>
       ${upload.photo
         ? html`<${UploadPreview} photo=${upload.photo} onRetry=${upload.retry} />`
         : html`<${Photo} fileId=${item.photo_id} label=${describe(item)} className="upload-img" />`}
@@ -119,6 +155,13 @@ export function EditItemScreen({ item, storage, onItemUpdated, onBack }) {
         onCancel=${cancel}
       />
     </section>
+    ${washable && html`
+      <section class="card">
+        <h2>Got dirty or wet?</h2>
+        <p class="muted small">Sends it to the laundry basket now${itemState.status === STATUS.rotation ? ', even with wears left' : ''}. Laundry done brings it back.</p>
+        <button class="btn" onClick=${sendToWash} disabled=${washState.busy}>${washState.busy ? 'Saving…' : 'Send to wash now'}</button>
+        ${washState.error && html`<p class="status status-bad">${washState.error}</p>`}
+      </section>`}
     <section class="card">
       <h2>${retired ? 'Restore' : 'Retire'}</h2>
       <p class="muted small">${retired
